@@ -90,30 +90,41 @@ export class TerminalRuntimeManager {
     await this.ensureOpenCodeMcpConfig();
     
     const ptyService = getPTYService();
-    
-    // Explicitly use the opencode absolute path
-    const shell = 'C:\\Users\\syedm\\AppData\\Roaming\\npm\\node_modules\\opencode-windows-x64\\bin\\opencode.exe';
+
+    // Fix (CA024 T-011): hardcoded path breaks on version updates / machine moves.
+    // Try candidates in order: known npm-global exe → npm .cmd shim → bare command (PATH).
+    const opencodeCandidates = [
+      'C:\\Users\\syedm\\AppData\\Roaming\\npm\\node_modules\\opencode-windows-x64\\bin\\opencode.exe',
+      'C:\\Users\\syedm\\AppData\\Roaming\\npm\\opencode.cmd',
+      'opencode.exe',
+      'opencode',
+    ];
     let pty: PTYHandle | null = null;
     let lastError = null;
+    let selectedShell = '';
 
-    try {
-      console.log(`[TerminalRuntimeManager] Attempting to spawn OpenCode: ${shell}`);
-      // Ensure we have a default TERM variable for TUI support
-      const env = {
-        TERM: 'xterm-256color',
-        COLORTERM: 'truecolor',
-        ...(config.env || {})
-      };
+    for (const shell of opencodeCandidates) {
+      try {
+        console.log(`[TerminalRuntimeManager] Attempting to spawn OpenCode: ${shell}`);
+        // Ensure we have a default TERM variable for TUI support
+        const env = {
+          TERM: 'xterm-256color',
+          COLORTERM: 'truecolor',
+          ...(config.env || {})
+        };
 
-      pty = await ptyService.createPTY({
-        ...config,
-        env,
-        shell
-      });
-      console.log(`[TerminalRuntimeManager] Successfully spawned OpenCode with PID: ${pty.processId}`);
-    } catch (error) {
-      lastError = error;
-      console.warn(`[TerminalRuntimeManager] Failed to spawn OpenCode:`, error);
+        pty = await ptyService.createPTY({
+          ...config,
+          env,
+          shell
+        });
+        selectedShell = shell;
+        console.log(`[TerminalRuntimeManager] Successfully spawned OpenCode with PID: ${pty.processId}`);
+        break;
+      } catch (error) {
+        lastError = error;
+        console.warn(`[TerminalRuntimeManager] Failed to spawn OpenCode via ${shell}:`, error);
+      }
     }
 
     if (!pty) {
@@ -126,7 +137,7 @@ export class TerminalRuntimeManager {
       id: sessionId,
       ptyId: pty.id,
       pid: pty.processId,
-      shell: 'opencode',
+      shell: selectedShell || 'opencode',
       cwd: config.cwd || 'C:\\Users\\',
       isActive: true,
       createdAt: new Date(),
@@ -276,27 +287,41 @@ export class TerminalRuntimeManager {
     console.log(`[TerminalRuntimeManager] Creating agent terminal session: ${sessionId}`);
 
     const ptyService = getPTYService();
-    const [shell, ...args] = config.agentLaunchCommand;
+    const [rawShell, ...rawArgs] = config.agentLaunchCommand;
+
+    // Fix (CA024 T-014): npm installs CLI agents as .cmd/.ps1 shims which CreateProcessW
+    // cannot execute directly (os error 193 "not a valid Win32 application"). Try the raw
+    // command first (real .exe installs), then retry wrapped through cmd.exe.
+    const attempts: Array<{ shell: string; args: string[] }> = [
+      { shell: rawShell, args: rawArgs },
+      { shell: 'cmd.exe', args: ['/d', '/s', '/c', rawShell, ...rawArgs] },
+      { shell: 'powershell.exe', args: ['-NoProfile', '-Command', `${rawShell} ${rawArgs.join(' ')}`.trim()] },
+    ];
+
     let pty: PTYHandle | null = null;
     let lastError = null;
 
-    try {
-      const env = {
-        TERM: 'xterm-256color',
-        COLORTERM: 'truecolor',
-        ...(config.env || {})
-      };
+    for (const attempt of attempts) {
+      try {
+        console.log(`[TerminalRuntimeManager] Attempting to spawn agent via: ${attempt.shell} ${attempt.args.join(' ')}`);
+        const env = {
+          TERM: 'xterm-256color',
+          COLORTERM: 'truecolor',
+          ...(config.env || {})
+        };
 
-      pty = await ptyService.createPTY({
-        ...config,
-        env,
-        shell,
-        args,
-      });
-      console.log(`[TerminalRuntimeManager] Successfully spawned agent with PID: ${pty.processId}`);
-    } catch (error) {
-      lastError = error;
-      console.warn(`[TerminalRuntimeManager] Failed to spawn agent:`, error);
+        pty = await ptyService.createPTY({
+          ...config,
+          env,
+          shell: attempt.shell,
+          args: attempt.args,
+        });
+        console.log(`[TerminalRuntimeManager] Successfully spawned agent with PID: ${pty.processId}`);
+        break;
+      } catch (error) {
+        lastError = error;
+        console.warn(`[TerminalRuntimeManager] Failed to spawn agent via ${attempt.shell}:`, error);
+      }
     }
 
     if (!pty) {

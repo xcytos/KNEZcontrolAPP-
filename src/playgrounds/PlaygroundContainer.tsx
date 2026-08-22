@@ -5,8 +5,14 @@ import AgentManagerPanel from './AgentManagerPanel';
 import { ViewManager } from '../features/viewer/ViewManager';
 import { CreateViewDialog } from '../features/viewer/CreateViewDialog';
 import { usePlaygroundState } from './PlaygroundContext';
+import { taqwinDataService } from '../services/data/TaqwinDataService';
 
-export const PlaygroundContainer: React.FC = () => {
+interface PlaygroundContainerProps {
+  /** Live FullViewer sessionContext id — enables "Use current" in the Assign Session dialog. */
+  currentSessionId?: string;
+}
+
+export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ currentSessionId }) => {
   const {
     tabs, viewState, refreshTab,
     addTerminal, addOpenCode, launchAgent, closeTab, selectTab,
@@ -23,16 +29,41 @@ export const PlaygroundContainer: React.FC = () => {
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [showAssignSession, setShowAssignSession] = useState(false);
 
-  const handleAssignSession = useCallback((sessionId: string) => {
+  // Fix (CA024 T-012): the dialog previously delivered the view NAME where the sessionId
+  // belonged — views were saved with garbage session refs. Now the dialog validates the
+  // session against the live TAQWIN DB and returns the canonical UUID + projectId.
+  const handleAssignSession = useCallback((
+    name: string,
+    sessionId?: string,
+    projectId?: string,
+    meta?: { sessionDisplayId?: string; sessionNameSnapshot?: string },
+  ) => {
+    if (!sessionId) return;
     const playgroundTabs = tabs.map(t => ({
       type: t.type as 'terminal' | 'opencode' | 'agent',
       label: t.label,
       agentId: t.agentId,
       agentSessionId: t.agentSessionId,
     }));
-    ViewManager.create(`Playground - ${sessionId}`, sessionId, undefined, playgroundTabs);
+    ViewManager.create(name, sessionId, projectId, playgroundTabs, undefined, {
+      ...meta,
+      verifiedAt: new Date().toISOString(),
+    });
     setShowAssignSession(false);
   }, [tabs]);
+
+  const validateSessionRef = useCallback(
+    (input: string) => taqwinDataService.validateSessionId(input).then(r => ({
+      valid: r.valid,
+      resolvedId: r.resolvedId,
+      error: r.error,
+      displayId: r.session?.display_id,
+      sessionName: r.session?.name,
+      sessionStatus: r.session?.status,
+      projectId: r.session?.project_id,
+    })),
+    [],
+  );
 
   const activeTab = tabs.find(t => t.id === viewState.panel.activeTabId);
 
@@ -223,6 +254,9 @@ export const PlaygroundContainer: React.FC = () => {
           defaultName={`Playground - ${activeTab?.label || 'session'}`}
           onSave={handleAssignSession}
           onClose={() => setShowAssignSession(false)}
+          requireSessionId
+          currentSessionId={currentSessionId}
+          validateSessionId={validateSessionRef}
         />
       )}
     </div>

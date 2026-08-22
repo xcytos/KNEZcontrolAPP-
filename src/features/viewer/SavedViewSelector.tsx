@@ -49,7 +49,9 @@ export const SavedViewSelector: React.FC<SavedViewSelectorProps> = ({ activeView
               >
                 <div className="flex-1 min-w-0">
                   <div className="truncate font-medium">{view.name}</div>
-                  <div className="text-[10px] text-zinc-600">{view.sessionId}</div>
+                  <div className="text-[10px] text-zinc-600">
+                    {view.sessionDisplayId || (view.sessionId ? `${view.sessionId.slice(0, 8)}…` : 'no session')}
+                  </div>
                 </div>
                 <button
                   onClick={(e) => handleDelete(e, view.id)}

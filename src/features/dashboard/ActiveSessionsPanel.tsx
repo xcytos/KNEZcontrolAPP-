@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Activity, Clock, CheckCircle, Pause, GitBranch, Loader, RefreshCw, Bell, BellOff, FileText, Bookmark, Database, Eye, EyeOff } from 'lucide-react';
+import { Activity, Clock, CheckCircle, Pause, GitBranch, Loader, RefreshCw, Bell, BellOff, FileText, Bookmark, Database, Eye, EyeOff, Link2 } from 'lucide-react';
 import { taqwinDataService, SessionListItem } from '../../services/data/TaqwinDataService';
+import { ViewManager } from '../viewer/ViewManager';
 
 interface ActiveSessionsPanelProps {
   currentSessionId?: string;
   currentProjectId?: string;
   onSessionClick?: (sessionId: string, projectId?: string) => void;
+  /** When set, each row gets a one-click "assign to playground View" action. */
+  onAssignSession?: (sessionId: string, projectId?: string, sessionName?: string) => void;
 }
 
 interface ActivityEvent {
@@ -22,10 +25,22 @@ interface ActivityEvent {
 export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   currentSessionId,
   onSessionClick,
+  onAssignSession,
 }) => {
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'paused'>('active');
+
+  // Sessions already referenced by a saved playground View (canonical UUID or display id)
+  const assignedSessionIds = useRef<Set<string>>(new Set());
+  const refreshAssigned = () => {
+    assignedSessionIds.current = new Set(
+      ViewManager.getAll().flatMap(v => [v.sessionId?.toLowerCase(), v.sessionDisplayId?.toLowerCase()].filter(Boolean) as string[]),
+    );
+  };
+  useEffect(() => {
+    refreshAssigned();
+  }, []);
   
   // Monitoring state
   const [monitoredSessions, setMonitoredSessions] = useState<Set<string>>(new Set());
@@ -176,11 +191,27 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
     });
   };
 
+  // Most-recently-active first: TAQWIN bumps sessions.updated_at on every tool/MCP call,
+  // so this surfaces sessions with fresh activity (e.g. one that just ran an MCP command).
   const filteredSessions = sessions.filter(session => {
     const status = (session as any).status || 'active';
     if (filterStatus === 'all') return true;
     return status === filterStatus;
-  }).filter(Boolean); // Remove any null/undefined entries
+  }).filter(Boolean).sort((a, b) => {
+    const ta = new Date((a as any).updated_at || a.created_at || 0).getTime() || 0;
+    const tb = new Date((b as any).updated_at || b.created_at || 0).getTime() || 0;
+    return tb - ta;
+  });
+
+  /** Live-activity tier from updated_at recency (drives the pulsing dot). */
+  const getActivityTier = (session: SessionListItem): 'live' | 'recent' | 'quiet' => {
+    const ts = new Date((session as any).updated_at || session.created_at || 0).getTime();
+    if (!ts) return 'quiet';
+    const mins = (Date.now() - ts) / 60000;
+    if (mins < 5) return 'live';
+    if (mins < 60) return 'recent';
+    return 'quiet';
+  };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -310,6 +341,10 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                 const status = (session as any).status || 'active';
                 const isCurrent = sessionId === currentSessionId;
                 const isMonitored = monitoredSessions.has(sessionId);
+                const isAssigned =
+                  assignedSessionIds.current.has(sessionId.toLowerCase()) ||
+                  assignedSessionIds.current.has(session.display_id?.toLowerCase());
+                const activityTier = getActivityTier(session);
 
                 return (
                   <div
@@ -327,8 +362,20 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                       <div className="flex items-center gap-1.5 flex-1 min-w-0">
                         {getStatusIcon(status)}
                         <div className="flex-1 min-w-0">
-                          <div className="text-[11px] font-medium text-zinc-100 truncate leading-tight">
-                            {session.name || 'Unnamed Session'}
+                          <div className="text-[11px] font-medium text-zinc-100 truncate leading-tight flex items-center gap-1">
+                            <span className="truncate">{session.name || 'Unnamed Session'}</span>
+                            {activityTier === 'live' && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse flex-shrink-0"
+                                title="Activity in the last 5 minutes"
+                              />
+                            )}
+                            {activityTier === 'recent' && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-yellow-500/70 flex-shrink-0"
+                                title="Activity in the last hour"
+                              />
+                            )}
                           </div>
                           <div className="text-[9px] text-zinc-500 font-mono leading-tight">
                             {session.display_id}
@@ -340,6 +387,23 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                           <span className="px-1 py-0.5 bg-amber-900/40 text-amber-300 text-[8px] rounded-full">
                             Selected
                           </span>
+                        )}
+                        {isAssigned && (
+                          <span className="px-1 py-0.5 bg-cyan-900/40 text-cyan-300 text-[8px] rounded-full">
+                            In View
+                          </span>
+                        )}
+                        {onAssignSession && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAssignSession(sessionId, session.project_id, session.name);
+                            }}
+                            className="p-0.5 rounded bg-zinc-800 text-zinc-400 hover:bg-blue-900/50 hover:text-blue-300 transition-all"
+                            title="Assign this session to a playground View"
+                          >
+                            <Link2 className="w-2.5 h-2.5" />
+                          </button>
                         )}
                         <button
                           onClick={(e) => { e.stopPropagation(); toggleMonitor(sessionId); }}

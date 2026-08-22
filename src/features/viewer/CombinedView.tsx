@@ -157,7 +157,7 @@ export const CombinedView: React.FC<CombinedViewProps> = ({ sessionContext }) =>
             </div>
           </div>
           <div className="flex flex-1 overflow-hidden min-h-0">
-            <PlaygroundContainer />
+            <PlaygroundContainer currentSessionId={sessionContext.sessionId} />
           </div>
         </div>
       )}

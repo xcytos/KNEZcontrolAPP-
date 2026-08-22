@@ -36,6 +36,7 @@ export const ViewManager = {
     projectId: string | undefined,
     playgroundTabs: ViewPlaygroundTab[],
     layout?: Partial<ViewLayout>,
+    meta?: { sessionDisplayId?: string; sessionNameSnapshot?: string; verifiedAt?: string },
   ): SavedView {
     const store = loadStore();
     const view: SavedView = {
@@ -46,6 +47,7 @@ export const ViewManager = {
       projectId,
       playgroundTabs,
       layout: { ...DEFAULT_LAYOUT, ...layout },
+      ...meta,
     };
     store.views.push(view);
     store.activeViewId = view.id;

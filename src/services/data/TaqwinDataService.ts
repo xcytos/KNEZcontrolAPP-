@@ -194,6 +194,33 @@ export class TaqwinDataService {
   }
 
   /**
+   * Resolve and validate a TAQWIN session reference (full UUID OR human display id like CA024).
+   * Returns the canonical UUID + live metadata so callers never store dangling references.
+   */
+  async validateSessionId(input: string): Promise<{
+    valid: boolean;
+    resolvedId?: string;
+    session?: SessionListItem;
+    error?: string;
+  }> {
+    const trimmed = (input || '').trim();
+    if (!trimmed) return { valid: false, error: 'Session ID is empty' };
+
+    const sessions = await this.listSessions(1000);
+    const needle = trimmed.toLowerCase();
+    const match = sessions.find(
+      s =>
+        s.session_id?.toLowerCase() === needle ||
+        s.display_id?.toLowerCase() === needle,
+    );
+
+    if (!match) {
+      return { valid: false, error: `No TAQWIN session found for "${trimmed}"` };
+    }
+    return { valid: true, resolvedId: match.session_id, session: match };
+  }
+
+  /**
    * Get complete session hierarchy with all related data
    * Includes: checkpoints, events, decisions, insights, patterns, files, memories
    */

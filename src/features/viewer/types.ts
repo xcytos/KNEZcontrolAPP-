@@ -16,10 +16,15 @@ export interface SavedView {
   id: string;
   name: string;
   createdAt: string;
+  /** Canonical TAQWIN session UUID (validated at assign time). */
   sessionId: string;
   projectId?: string;
   playgroundTabs: ViewPlaygroundTab[];
   layout: ViewLayout;
+  // Verification metadata (B: never store a dangling ref without a snapshot)
+  sessionDisplayId?: string;   // e.g. CA024 — human-readable
+  sessionNameSnapshot?: string; // name at assign time, shown even if session is deleted
+  verifiedAt?: string;          // ISO timestamp of last successful validation
 }
 
 export interface ViewerStore {

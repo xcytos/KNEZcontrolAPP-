@@ -22,10 +22,15 @@ interface AgentManagerPanelProps {
   onLaunch?: (agent: AgentDefinition) => void;
 }
 
+// Fix (CA024 T-009): panel unmounts when switching tabs, so detection state was lost and
+// every reopen showed the full-screen "Detecting installed agents..." spinner.
+// Cache results at module level — survives remounts; refresh happens silently.
+let detectionCache: Map<string, boolean> | null = null;
+
 export const AgentManagerPanel: React.FC<AgentManagerPanelProps> = ({ sdk: _sdk, onLaunch }) => {
   const [agents] = useState<AgentDefinition[]>(() => getAllAgents());
-  const [statusMap, setStatusMap] = useState<Map<string, boolean>>(new Map());
-  const [loading, setLoading] = useState(true);
+  const [statusMap, setStatusMap] = useState<Map<string, boolean>>(() => detectionCache ?? new Map());
+  const [loading, setLoading] = useState<boolean>(() => detectionCache === null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [installProgress, setInstallProgress] = useState<AgentInstallProgress | null>(null);
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
@@ -35,17 +40,18 @@ export const AgentManagerPanel: React.FC<AgentManagerPanelProps> = ({ sdk: _sdk,
 
   useEffect(() => {
     console.log(`[AgentManagerPanel] mount: ${agents.length} agents in registry`);
-    detectAll();
+    detectAll(detectionCache !== null);
     checkNineRouter();
   }, []);
 
-  const detectAll = async () => {
-    setLoading(true);
+  const detectAll = async (silent = false) => {
+    if (!silent) setLoading(true);
     setDetectError(null);
-    console.log(`[AgentManagerPanel] detectAll: starting scan`);
+    console.log(`[AgentManagerPanel] detectAll: starting scan (silent=${silent})`);
     try {
       const results = await agentInstallationService.detectAllAgents();
       console.log(`[AgentManagerPanel] detectAll: results=`, Object.fromEntries(results));
+      detectionCache = results;
       setStatusMap(results);
       const anyDetected = Array.from(results.values()).some(v => v);
       if (!anyDetected) {
@@ -152,7 +158,7 @@ export const AgentManagerPanel: React.FC<AgentManagerPanelProps> = ({ sdk: _sdk,
               {showAll ? 'Show Installed' : 'Add Agents'}
             </button>
             <button
-              onClick={detectAll}
+              onClick={() => detectAll(true)}
               style={{
                 padding: '6px 10px', fontSize: '12px', backgroundColor: '#21262d', color: '#c9d1d9',
                 border: '1px solid #30363d', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px',

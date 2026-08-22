@@ -89,6 +89,22 @@ export function useTerminal({
     let firstOutputFired = false;
     let isUnmounted = false;
 
+    // Fix (CA024 T-007): xterm.open() into a zero-size container renders a permanently
+    // blank canvas. Default tab can activate before the shared overlay has real dimensions,
+    // so wait until the container is laid out before opening (poll up to ~5s).
+    const waitForLaidOut = async (): Promise<boolean> => {
+      const el = terminalRef.current;
+      if (!el) return false;
+      if (el.offsetParent !== null && el.clientWidth > 0 && el.clientHeight > 0) return true;
+      for (let i = 0; i < 50; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        if (isUnmounted) return false;
+        if (el.offsetParent !== null && el.clientWidth > 0 && el.clientHeight > 0) return true;
+      }
+      console.warn('[useTerminal] container never got a non-zero size; opening anyway');
+      return el.clientWidth > 0 && el.clientHeight > 0;
+    };
+
     const initializeTerminal = async () => {
       if (!terminalRef.current) return;
 
@@ -111,6 +127,15 @@ export function useTerminal({
       const webLinksAddon = new WebLinksAddon();
       terminal.loadAddon(fitAddon);
       terminal.loadAddon(webLinksAddon);
+      const laidOut = await waitForLaidOut();
+      if (isUnmounted) {
+        return;
+      }
+      if (!laidOut) {
+        setStatus('idle');
+        return;
+      }
+
       terminal.open(terminalRef.current);
 
       await new Promise<void>((resolve) =>
@@ -121,6 +146,7 @@ export function useTerminal({
         return;
       }
       try { fitAddon.fit(); } catch { /* pre-layout */ }
+      try { terminal.refresh(0, terminal.rows - 1); } catch { /* not painted yet */ }
 
       // Restore previous session output before starting the new PTY
       if (tabId) {
@@ -167,6 +193,31 @@ export function useTerminal({
       if (terminalRef.current) {
         resizeObserver.observe(terminalRef.current);
       }
+
+      // Fix (CA024 T-008/T-010): clipboard support.
+      // Ctrl+C: copy selection when one exists (otherwise pass through → SIGINT as before)
+      // Ctrl+Shift+C: force copy. Ctrl+V / Ctrl+Shift+V: paste into PTY.
+      terminal.attachCustomKeyEventHandler((ev) => {
+        if (ev.type !== 'keydown') return true;
+        const copyPlain = ev.ctrlKey && !ev.shiftKey && ev.code === 'KeyC';
+        const copyShift = ev.ctrlKey && ev.shiftKey && ev.code === 'KeyC';
+        const paste = ev.ctrlKey && ev.code === 'KeyV';
+        if ((copyPlain || copyShift) && terminal?.hasSelection()) {
+          navigator.clipboard?.writeText(terminal.getSelection()).catch(() => {});
+          return false;
+        }
+        if (paste) {
+          navigator.clipboard?.readText()
+            .then((text) => {
+              if (text && localPty && localIsConnected) {
+                try { localPty.write(text); } catch { /* disconnected */ }
+              }
+            })
+            .catch(() => {});
+          return false;
+        }
+        return true;
+      });
 
       terminal.onData((data) => {
         if (localPty && localIsConnected) {
