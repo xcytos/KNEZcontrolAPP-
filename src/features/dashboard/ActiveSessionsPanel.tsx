@@ -50,12 +50,17 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   monitoredRef.current = monitoredSessions;
   const [clickedId, setClickedId] = useState<string | null>(null);
   const [activityScope, setActivityScope] = useState<'all' | 'selected'>('all');
+  // Refs mirror latest values so the 10s interval never reads stale closures
+  const activityScopeRef = useRef(activityScope);
+  activityScopeRef.current = activityScope;
+  const currentSessionIdRef = useRef(currentSessionId);
+  currentSessionIdRef.current = currentSessionId;
 
   useEffect(() => {
     loadSessions();
     const interval = setInterval(() => {
       loadSessions();
-      if (monitoredRef.current.size > 0 || (activityScope === 'selected' && currentSessionId)) {
+      if (monitoredRef.current.size > 0 || (activityScopeRef.current === 'selected' && currentSessionIdRef.current)) {
         loadActivityFeed();
       }
     }, 10000);
@@ -66,12 +71,14 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
     try {
       setError(null);
       taqwinDataService.setDatabasePath('C:\\Users\\syedm\\taqwin_memory.db');
-      
+
       const allSessions = await taqwinDataService.listSessions(1000);
       setSessions(allSessions);
-      
-      // Auto-monitor active sessions if none are monitored yet
-      if (monitoredSessions.size === 0) {
+
+      // Auto-monitor active sessions ONLY until the user's first manual
+      // selection lands — reading the ref (not stale state) prevents the
+      // poll cycle from re-monitoring sessions the user un-monitored.
+      if (monitoredRef.current.size === 0) {
         const activeSessions = allSessions
           .filter(s => (s as any).status === 'active')
           .slice(0, 3)
@@ -85,9 +92,11 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   };
 
   const loadActivityFeed = async () => {
-    const sessionIds = activityScope === 'selected' && currentSessionId
-      ? [currentSessionId]
-      : Array.from(monitoredSessions);
+    const scope = activityScopeRef.current;
+    const currentId = currentSessionIdRef.current;
+    const sessionIds = scope === 'selected' && currentId
+      ? [currentId]
+      : Array.from(monitoredRef.current);
     if (sessionIds.length === 0) return;
     
     try {

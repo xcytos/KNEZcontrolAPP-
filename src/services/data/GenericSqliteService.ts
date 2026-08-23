@@ -192,4 +192,14 @@ export class GenericSqliteService {
   }
 }
 
+/**
+ * Escape a JS value for safe interpolation into a SQLite SQL literal.
+ * NOTE: the tauri `sqlite_execute_query` command does not expose parameter
+ * binding, so every string value interpolated into a query MUST go through
+ * this (single-quote doubling). Never concatenate raw user input.
+ */
+export function escapeSqlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
 export const genericSqliteService = GenericSqliteService.getInstance();

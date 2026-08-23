@@ -28,7 +28,7 @@ import {
 } from '../../services/data/TaqwinDataService';
 import { SessionEvolutionChart } from './components/SessionEvolutionChart';
 import { SessionEvolutionFullView } from './components/SessionEvolutionFullView';
-import { genericSqliteService } from '../../services/data/GenericSqliteService';
+import { genericSqliteService, escapeSqlString } from '../../services/data/GenericSqliteService';
 import { sortDocuments } from '../../utils/sort';
 import { DocumentList, Document } from './components/DocumentList';
 import { DocumentDetailPanel } from './components/DocumentDetailPanel';
@@ -509,14 +509,30 @@ export const TaqwinHierarchicalView: React.FC<{
         return;
       }
 
+      // project_id is used as a SQL literal AND an identifier — restrict charset
+      if (!/^[A-Za-z0-9._-]+$/.test(newProjectData.project_id)) {
+        alert('Project ID may only contain letters, numbers, dots, underscores and dashes');
+        return;
+      }
+
       // Generate timestamp in IST
       const now = new Date();
       const istTimestamp = new Date(now.getTime() + (5.5 * 60 * 60 * 1000)).toISOString().replace('T', ' ').substring(0, 19);
 
-      // Insert project into database
+      // Insert project into database.
+      // NOTE: the tauri command has no parameter binding, so EVERY user-supplied
+      // string must pass through escapeSqlString (single-quote doubling) —
+      // raw concatenation was a SQL-injection / broken-query vector.
       const insertQuery = `
         INSERT INTO projects (project_id, project_name, project_path, description, created_at, last_accessed)
-        VALUES ('${newProjectData.project_id}', '${newProjectData.project_name}', '${newProjectData.project_path}', '${newProjectData.description || ''}', '${istTimestamp}', '${istTimestamp}')
+        VALUES (
+          ${escapeSqlString(newProjectData.project_id)},
+          ${escapeSqlString(newProjectData.project_name)},
+          ${escapeSqlString(newProjectData.project_path)},
+          ${escapeSqlString(newProjectData.description || '')},
+          '${istTimestamp}',
+          '${istTimestamp}'
+        )
       `;
 
       await genericSqliteService.executeQuery(insertQuery);

@@ -134,22 +134,45 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
       // Compute stats
       let memoriesCount = 0;
       let decisionsCount = 0;
-      let filesCount = 0;
-      
+
       checkpoints.forEach((cp: any) => {
         const memories = typeof cp.learned_memories === 'string' ? JSON.parse(cp.learned_memories || '[]') : cp.learned_memories;
         if (Array.isArray(memories)) memoriesCount += memories.length;
-        
+
         const decisions = typeof cp.decisions === 'string' ? JSON.parse(cp.decisions || '[]') : cp.decisions;
         if (Array.isArray(decisions)) decisionsCount += decisions.length;
       });
-      
+
+      // Files changed: unique file paths across all dev events.
+      // Dev-event payloads carry { files: [{ file, change }, ...] } either on
+      // the event itself or inside its JSON `content`.
+      const changedFiles = new Set<string>();
+      (hierarchy.events || []).forEach((event: any) => {
+        let files: any = event.files;
+        if (!files && typeof event.content === 'string') {
+          try {
+            files = JSON.parse(event.content)?.files;
+          } catch {
+            files = undefined;
+          }
+        }
+        if (!files && event.data) {
+          files = event.data.files;
+        }
+        if (Array.isArray(files)) {
+          files.forEach((f: any) => {
+            const path = typeof f === 'string' ? f : f?.file || f?.path;
+            if (path) changedFiles.add(path);
+          });
+        }
+      });
+
       const stats = {
         checkpoints: checkpoints.length,
         events: hierarchy.events?.length || 0,
         memories: memoriesCount,
         decisions: decisionsCount,
-        files: filesCount,
+        files: changedFiles.size,
         documents: documents.length,
       };
       
