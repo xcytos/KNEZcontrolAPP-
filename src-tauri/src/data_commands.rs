@@ -375,7 +375,11 @@ async fn connect_postgres_or_managed(
     }
     let conn_string = format!(
         "postgresql://{}:{}@{}:{}/{}?sslmode=require",
-        user, password, host, port, database
+        encode_url_component(user),
+        encode_url_component(password),
+        host,
+        port,
+        database
     );
     repositories::postgres::connect(&conn_string).await.map_err(|e| e.to_string())
 }
@@ -550,7 +554,11 @@ pub async fn orm_connect_postgres(
 ) -> Result<DatabaseResponse<String>, String> {
     let conn_string = format!(
         "postgresql://{}:{}@{}:{}/{}?sslmode=require",
-        user, password, host, port, database
+        encode_url_component(&user),
+        encode_url_component(&password),
+        host,
+        port,
+        database
     );
     match repositories::postgres::connect(&conn_string).await {
         Ok(conn) => {

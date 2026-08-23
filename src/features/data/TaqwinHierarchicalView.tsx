@@ -26,6 +26,7 @@ import {
   DataIntegrityIssues,
   GitStats 
 } from '../../services/data/TaqwinDataService';
+import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 import { SessionEvolutionChart } from './components/SessionEvolutionChart';
 import { SessionEvolutionFullView } from './components/SessionEvolutionFullView';
 import { genericSqliteService, escapeSqlString } from '../../services/data/GenericSqliteService';
@@ -109,7 +110,7 @@ export const TaqwinHierarchicalView: React.FC<{
 
   // Load projects on mount
   useEffect(() => {
-    taqwinDataService.setDatabasePath('C:\\Users\\syedm\\taqwin_memory.db');
+    taqwinDataService.setDatabasePath(TAQWIN_DB_PATH);
     ensurePostgresConnection(); // Use shared utility
     
     // Load core data

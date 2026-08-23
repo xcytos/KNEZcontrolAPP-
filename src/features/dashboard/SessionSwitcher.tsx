@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, ChevronDown, Loader } from 'lucide-react';
 import { taqwinDataService, SessionListItem } from '../../services/data/TaqwinDataService';
+import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 import { SessionList } from './SessionList';
 
 interface SessionSwitcherProps {
@@ -34,7 +35,7 @@ export const SessionSwitcher: React.FC<SessionSwitcherProps> = ({
   const loadSessions = async () => {
     try {
       setLoading(true);
-      taqwinDataService.setDatabasePath('C:\\Users\\syedm\\taqwin_memory.db');
+      taqwinDataService.setDatabasePath(TAQWIN_DB_PATH);
       const allSessions = await taqwinDataService.listSessions(1000);
       setSessions(allSessions);
     } catch (err) {

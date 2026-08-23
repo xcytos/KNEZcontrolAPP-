@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, Clock, CheckCircle, Pause, GitBranch, Loader, RefreshCw, Bell, BellOff, FileText, Bookmark, Database, Eye, EyeOff, Link2 } from 'lucide-react';
 import { taqwinDataService, SessionListItem } from '../../services/data/TaqwinDataService';
+import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 import { ViewManager } from '../viewer/ViewManager';
 
 interface ActiveSessionsPanelProps {
@@ -70,7 +71,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   const loadSessions = async () => {
     try {
       setError(null);
-      taqwinDataService.setDatabasePath('C:\\Users\\syedm\\taqwin_memory.db');
+      taqwinDataService.setDatabasePath(TAQWIN_DB_PATH);
 
       const allSessions = await taqwinDataService.listSessions(1000);
       setSessions(allSessions);

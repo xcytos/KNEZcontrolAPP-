@@ -12,11 +12,31 @@ pub struct PostgresConfig {
     pub password: String,
 }
 
+/// Percent-encode a string for safe use inside a URL's userinfo section.
+/// Credentials like "TAQWIN!@#777" contain '@'/'#' which otherwise break
+/// URL parsing (sea-orm panic: "Fail to parse database URL: EmptyHost").
+pub fn encode_url_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
 impl PostgresConfig {
     pub fn connection_string(&self) -> String {
         format!(
             "postgresql://{}:{}@{}:{}/{}?sslmode=require",
-            self.user, self.password, self.host, self.port, self.database
+            encode_url_component(&self.user),
+            encode_url_component(&self.password),
+            self.host,
+            self.port,
+            self.database
         )
     }
 }

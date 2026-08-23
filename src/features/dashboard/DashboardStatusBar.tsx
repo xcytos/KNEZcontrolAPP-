@@ -10,6 +10,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { taqwinDataService } from '../../services/data/TaqwinDataService';
+import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 
 interface DashboardStatusBarProps {
   activityContext: {
@@ -52,7 +53,7 @@ export const DashboardStatusBar: React.FC<DashboardStatusBarProps> = ({
 
   const loadStats = async () => {
     try {
-      taqwinDataService.setDatabasePath('C:\\Users\\syedm\\taqwin_memory.db');
+      taqwinDataService.setDatabasePath(TAQWIN_DB_PATH);
       const sessions = await taqwinDataService.listSessions(1000);
       const projects = await taqwinDataService.getProjectHierarchy();
       

@@ -1,3 +1,4 @@
+import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 import { invoke } from '@tauri-apps/api/core';
 // postgresService removed - using MCP bridge instead
 
@@ -104,7 +105,7 @@ export interface GitStats {
 
 export class TaqwinDataService {
   private static instance: TaqwinDataService;
-  private dbPath: string = 'C:\\Users\\syedm\\taqwin_memory.db';
+  private dbPath: string = TAQWIN_DB_PATH;
   private hierarchyCache = new Map<string, { data: SessionHierarchy; expiry: number }>();
   private CACHE_TTL = 2000; // 2 seconds — covers concurrent calls within same render cycle
 

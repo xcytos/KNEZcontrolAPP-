@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, CheckCircle, FileText, Calendar, AlertCircle, X, Bell, BellOff } from 'lucide-react';
+import { taqwinDataService } from '../../../services/data/TaqwinDataService';
 
 interface ActivityEvent {
   id: string;
@@ -42,6 +43,8 @@ export const LiveActivityNotifier: React.FC<LiveActivityNotifierProps> = ({
     documents: 0,
     devEvents: 0,
   });
+  // Previous real counts for diff-based change detection
+  const prevCountsRef = useRef<{ checkpoints: number; events: number } | null>(null);
 
   useEffect(() => {
     if (!isEnabled || (!sessionId && !projectId)) {
@@ -67,50 +70,51 @@ export const LiveActivityNotifier: React.FC<LiveActivityNotifierProps> = ({
   }, [sessionId, projectId, isEnabled, pollingInterval]);
 
   const checkForUpdates = async () => {
-    if (!sessionId && !projectId) return;
+    if (!sessionId) return;
 
     try {
-      const now = new Date();
+      // REAL change detection: poll session counts and diff against the
+      // previous poll. (Previously emitted Math.random() fake events.)
+      const counts = await taqwinDataService.getSessionCounts(sessionId);
+      const next = {
+        checkpoints: Number(counts.checkpoints ?? 0),
+        events: Number(counts.events ?? 0),
+      };
+      const prev = prevCountsRef.current;
 
-      // Simulate checking for new data
-      // In production, this would query the database/MCP for changes since lastCheckRef.current
-      // For now, we'll detect changes by comparing counts
-
-      // TODO: Replace with actual database queries
-      // const newCheckpoints = await queryCheckpointsSince(lastCheckRef.current);
-      // const newEvents = await queryEventsSince(lastCheckRef.current);
-      // const newDocuments = await queryDocumentsSince(lastCheckRef.current);
-
-      // Mock detection (replace with real queries)
-      const randomChange = Math.random();
-      
-      if (randomChange > 0.95) {  // 5% chance per poll
-        const eventTypes: ActivityEvent['type'][] = ['checkpoint', 'event', 'document', 'dev_event'];
-        const type = eventTypes[Math.floor(Math.random() * eventTypes.length)];
-        
-        const newActivity: ActivityEvent = {
-          id: `activity-${Date.now()}`,
-          type,
-          action: 'added',
-          entityName: type === 'checkpoint' ? 'CP-001' : type === 'document' ? 'Implementation Guide' : 'File changes',
-          sessionId,
-          sessionName,
-          timestamp: now,
-        };
-
-        setActivities(prev => [newActivity, ...prev].slice(0, 10)); // Keep last 10
-        
-        // Update counts
-        setCounts(prev => ({
-          ...prev,
-          checkpoints: type === 'checkpoint' ? prev.checkpoints + 1 : prev.checkpoints,
-          events: type === 'event' ? prev.events + 1 : prev.events,
-          documents: type === 'document' ? prev.documents + 1 : prev.documents,
-          devEvents: type === 'dev_event' ? prev.devEvents + 1 : prev.devEvents,
+      if (prev) {
+        const now = new Date();
+        const fresh: ActivityEvent[] = [];
+        const deltas: Array<[ActivityEvent['type'], string, number, number]> = [
+          ['checkpoint', 'New checkpoint', prev.checkpoints, next.checkpoints],
+          ['event', 'New events', prev.events, next.events],
+        ];
+        deltas.forEach(([type, label, before, after]) => {
+          if (after > before) {
+            fresh.push({
+              id: `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              type,
+              action: 'added',
+              entityName: `${label} (+${after - before})`,
+              sessionId,
+              sessionName,
+              timestamp: now,
+            });
+          }
+        });
+        if (fresh.length > 0) {
+          setActivities(list => [...fresh, ...list].slice(0, 10));
+        }
+        // Displayed counters always reflect the REAL totals
+        setCounts(c => ({
+          ...c,
+          checkpoints: next.checkpoints,
+          events: next.events,
         }));
       }
 
-      lastCheckRef.current = now;
+      prevCountsRef.current = next;
+      lastCheckRef.current = new Date();
     } catch (err) {
       console.error('[LiveActivityNotifier] Error checking for updates:', err);
     }
