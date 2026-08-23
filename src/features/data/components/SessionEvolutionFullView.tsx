@@ -310,6 +310,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
 
               {activeView === 'graph' && (
                 <RelationshipGraph
+                  variant="embedded"
+                  hideHeader
                   projects={sessionData.session.project_id ? [{
                     project_id: sessionData.session.project_id,
                     project_name: sessionData.session.project_name || sessionData.session.project_id,

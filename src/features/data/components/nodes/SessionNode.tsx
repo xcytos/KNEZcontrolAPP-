@@ -11,7 +11,7 @@ export const SessionNode = memo(({ data }: NodeProps) => {
         className="w-2.5 h-2.5 !bg-blue-600"
       />
       
-      <div className="w-[180px] bg-blue-900/40 border-2 border-blue-600 rounded-lg p-3 shadow-lg hover:shadow-blue-600/50 transition-all cursor-pointer">
+      <div className={`w-[180px] bg-blue-900/40 border-2 border-blue-600 rounded-lg p-3 shadow-lg hover:shadow-blue-600/50 transition-all cursor-pointer ${data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''}`}>
         <div className="flex items-center justify-between mb-2">
           <div className="text-[10px] text-blue-300 font-semibold">SESSION</div>
           <div className="text-[10px] text-blue-200 font-mono bg-blue-950/50 px-1.5 py-0.5 rounded">

@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useState } from 'react';
+import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import ReactFlow, {
   Node,
   Edge,
@@ -11,18 +11,24 @@ import ReactFlow, {
   MarkerType,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { X } from 'lucide-react';
+import { X, Network } from 'lucide-react';
 import { Project, SessionListItem } from '../../../services/data/TaqwinDataService';
 import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
 import { SessionNode } from './nodes/SessionNode';
-import { DocumentNode } from './nodes/DocumentNode';
+import { SessionDocumentsNode } from './nodes/SessionDocumentsNode';
 
 interface RelationshipGraphProps {
   projects: Project[];
   allSessions: SessionListItem[];
   allDocuments: Document[];
   onClose: () => void;
+  /** overlay = fullscreen fixed layer (default); embedded = fills parent container */
+  variant?: 'overlay' | 'embedded';
+  /** hide the internal header/stats row (when host already renders chrome) */
+  hideHeader?: boolean;
+  /** show a spinner instead of the canvas while the host is still loading data */
+  loading?: boolean;
   onNavigateToProject?: (projectId: string) => void;
   onNavigateToSession?: (sessionId: string, projectId: string) => void;
   onNavigateToDocument?: (documentId: string) => void;
@@ -37,11 +43,37 @@ interface GraphStats {
 }
 
 // Define nodeTypes outside component to prevent recreation on each render
-// Define nodeTypes outside component to prevent recreation on each render
 const nodeTypes = {
   project: ProjectNode,
   session: SessionNode,
-  document: DocumentNode,
+  doclist: SessionDocumentsNode,
+};
+
+// True rendered node dimensions (must match nodes/*.tsx widths)
+const PROJECT_W = 220;
+const PROJECT_H = 120;
+const SESSION_W = 180;
+const SESSION_H = 115;
+const SIBLING_GAP = 70; // horizontal gap between sibling subtrees
+const LEVEL_GAP = 56; // vertical gap parent block -> next block
+const SESSION_ROW_GAP = 48; // horizontal gap between session CELLS in a row
+const SESSIONS_PER_ROW = 3; // wrap sessions into rows of max 3
+const SESSION_ROW_GAP_V = 44; // vertical gap between wrapped session rows
+// Compact doc-list box (one per session, replaces individual doc nodes)
+const DOCLIST_W = 180;
+const DOCLIST_SIDE_GAP = 14; // horizontal gap between session and its side doc box
+const DOCLIST_BELOW_GAP = 18; // vertical gap session -> doc box placed below
+const DOCLIST_HEADER_H = 26;
+const DOCLIST_ROW_H = 18;
+const DOCLIST_MORE_H = 16;
+const DOCLIST_PAD = 10;
+const DOCLIST_MAX_ROWS = 4;
+
+const estimateDocListHeight = (docCount: number): number => {
+  if (docCount <= 0) return 0;
+  const rows = Math.min(docCount, DOCLIST_MAX_ROWS) * DOCLIST_ROW_H;
+  const more = docCount > DOCLIST_MAX_ROWS ? DOCLIST_MORE_H : 0;
+  return DOCLIST_PAD + DOCLIST_HEADER_H + rows + more + DOCLIST_PAD;
 };
 
 export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
@@ -49,6 +81,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   allSessions,
   allDocuments,
   onClose,
+  variant = 'overlay',
+  hideHeader = false,
+  loading = false,
   onNavigateToProject,
   onNavigateToSession,
   onNavigateToDocument,
@@ -57,33 +92,53 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [showProjects, setShowProjects] = useState(true);
   const [showSessions, setShowSessions] = useState(true);
   const [showDocuments, setShowDocuments] = useState(false); // Hide documents by default for cleaner view
+  const [orphanFilter, setOrphanFilter] = useState<'none' | 'sessions' | 'documents'>('none');
+  const [searchQuery, setSearchQuery] = useState('');
+  // Internal doc selection — works even when hosts don't wire onNavigateToDocument
+  const [selectedDoc, setSelectedDoc] = useState<{
+    doc: Document;
+    sessionId: string;
+    projectId: string;
+  } | null>(null);
+
+  // Keep latest navigation callbacks in a ref so the expensive layout memo
+  // depends ONLY on data (+ document visibility), never on inline closures.
+  const navRef = useRef({ onNavigateToProject, onNavigateToSession, onNavigateToDocument });
+  navRef.current = { onNavigateToProject, onNavigateToSession, onNavigateToDocument };
 
   // Transform data into graph nodes and edges
-  const { nodes: initialNodes, edges: initialEdges, stats } = useMemo(() => {
+  const { nodes: initialNodes, edges: initialEdges, stats, orphanSessionIds, orphanDocumentIds } = useMemo(() => {
     const nodes: Node[] = [];
     const edges: Edge[] = [];
-    
-    // Calculate stats
-    const orphanedSessions = allSessions.filter(s => !s.project_id || s.project_id === '').length;
-    const orphanedDocuments = allDocuments.filter(d => !d.session_id || d.session_id === '').length;
-    
-    // Build project hierarchy tree
-    const buildTree = (projects: Project[]) => {
-      const projectMap = new Map<string, Project>();
-      projects.forEach(p => projectMap.set(p.project_id, p));
-      
-      const roots: Project[] = [];
-      projects.forEach(p => {
-        if (!p.parent_project_id || !projectMap.has(p.parent_project_id)) {
-          roots.push(p);
-        }
-      });
-      
-      return roots;
-    };
-    
-    const rootProjects = buildTree(projects);
-    
+
+    // Precomputed lookup maps — O(1) access instead of O(N) filters inside recursion
+    const sessionsByProject = new Map<string, SessionListItem[]>();
+    const docsBySession = new Map<string, Document[]>();
+    allSessions.forEach(s => {
+      const pid = s.project_id || '';
+      const list = sessionsByProject.get(pid) || [];
+      list.push(s);
+      sessionsByProject.set(pid, list);
+    });
+    allDocuments.forEach(d => {
+      const sid = d.session_id || '';
+      const list = docsBySession.get(sid) || [];
+      list.push(d);
+      docsBySession.set(sid, list);
+    });
+
+    const orphanSessionIds = (sessionsByProject.get('') || []).map(s => s.session_id || s.id);
+    const orphanDocumentIds = (docsBySession.get('') || []).map(d => d.document_id);
+    const orphanedSessions = orphanSessionIds.length;
+    const orphanedDocuments = orphanDocumentIds.length;
+
+    // Build root list (projects whose parent is missing or absent)
+    const projectMap = new Map<string, Project>();
+    projects.forEach(p => projectMap.set(p.project_id, p));
+    const rootProjects = projects.filter(
+      p => !p.parent_project_id || !projectMap.has(p.parent_project_id)
+    );
+
     const stats: GraphStats = {
       totalProjects: projects.length,
       totalSessions: allSessions.length,
@@ -92,81 +147,199 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       orphanedDocuments,
     };
 
-    // Layout configuration
-    const nodeWidth = 280; // Approximate width of a node
-    const siblingSpacing = 350; // Horizontal space between siblings at same level
-    const verticalSpacing = 250; // Vertical space between parent-child levels
-    const sessionVerticalSpacing = 180; // Space between sessions
-    const sessionHorizontalOffset = 60; // Offset sessions to the right
-    const startY = 80; // Top margin
-    
-    // Calculate the total width a project subtree will occupy
-    const calculateSubtreeWidth = (project: Project): number => {
-      const projectSessions = allSessions.filter(s => s.project_id === project.project_id);
-      
-      // If no children, width is based on this node + its sessions
-      if (!project.children || project.children.length === 0) {
-        // Width is node itself, or sessions if they extend further right
-        const sessionWidth = projectSessions.length > 0 ? sessionHorizontalOffset + nodeWidth : nodeWidth;
-        return sessionWidth;
-      }
-      
-      // If has children, width is sum of all children widths + spacing between them
-      const childrenWidth = project.children.reduce((total, child, index) => {
-        const childWidth = calculateSubtreeWidth(child);
-        return total + childWidth + (index > 0 ? siblingSpacing : 0);
-      }, 0);
-      
-      // Return the maximum of: node width, children total width, or sessions width
-      const sessionWidth = projectSessions.length > 0 ? sessionHorizontalOffset + nodeWidth : nodeWidth;
-      return Math.max(nodeWidth, childrenWidth, sessionWidth);
-    };
-    
-    // Recursive layout function with proper horizontal distribution
-    const layoutNode = (
-      project: Project,
-      x: number,
-      y: number,
-      level: number
-    ): number => {
-      const projectSessions = allSessions.filter(s => s.project_id === project.project_id);
-      const projectDocCount = projectSessions.reduce((sum, session) => {
-        const sessionDocs = allDocuments.filter(d => d.session_id === (session.session_id || session.id));
-        return sum + sessionDocs.length;
-      }, 0);
+    // Width a project subtree occupies horizontally.
+    // Sessions wrap into rows of SESSIONS_PER_ROW; edge sessions carry their
+    // doc-list box on their side, so a "cell" = session + side-doc area.
+    const sessionCellW = showDocuments
+      ? SESSION_W + DOCLIST_SIDE_GAP + DOCLIST_W
+      : SESSION_W;
 
-      // Calculate this subtree's total width for centering
-      const subtreeWidth = calculateSubtreeWidth(project);
-      
-      // Center the project node over its subtree
-      const nodeX = x + (subtreeWidth / 2) - (nodeWidth / 2);
-      
-      // Add project node
+    const calculateSubtreeWidth = (project: Project): number => {
+      const sessionCount = (sessionsByProject.get(project.project_id) || []).length;
+      let sessionAreaWidth = 0;
+      if (sessionCount > 0) {
+        const cols = Math.min(sessionCount, SESSIONS_PER_ROW);
+        sessionAreaWidth = cols * sessionCellW + (cols - 1) * SESSION_ROW_GAP;
+      }
+
+      const children = project.children || [];
+      if (children.length === 0) {
+        return Math.max(PROJECT_W, sessionAreaWidth);
+      }
+      const childrenWidth = children.reduce(
+        (total, child, i) => total + calculateSubtreeWidth(child) + (i > 0 ? SIBLING_GAP : 0),
+        0
+      );
+      return Math.max(PROJECT_W, sessionAreaWidth, childrenWidth);
+    };
+
+    const getProjectSessions = (projectId: string): SessionListItem[] =>
+      (sessionsByProject.get(projectId) || []).filter(Boolean);
+
+    // Recursive layout — org-chart style:
+    //   project card on top
+    //   → its sessions in a HORIZONTAL row directly beneath it
+    //   → each session's compact doc-list box beneath that session
+    //   → child-project subtrees below the whole block
+    const layoutNode = (project: Project, x: number, y: number): number => {
+      const subtreeW = calculateSubtreeWidth(project);
+      const nodeX = x + (subtreeW - PROJECT_W) / 2;
+      const projectId = project.project_id;
+      const projectSessions = getProjectSessions(projectId);
+
+      const projectDocCount = projectSessions.reduce(
+        (sum, s) => sum + (docsBySession.get(s.session_id || s.id) || []).length,
+        0
+      );
+
       nodes.push({
-        id: `project-${project.project_id}`,
+        id: `project-${projectId}`,
         type: 'project',
         position: { x: nodeX, y },
         data: {
           project,
           sessionCount: projectSessions.length,
           documentCount: projectDocCount,
-          onNavigate: () => onNavigateToProject?.(project.project_id),
+          onNavigate: () => navRef.current.onNavigateToProject?.(projectId),
         },
       });
 
-      let maxSubtreeHeight = y + verticalSpacing;
-      
-      // Layout child projects horizontally distributed below parent
-      if (project.children && project.children.length > 0) {
-        let currentChildX = x; // Start from left edge of subtree
-        
-        project.children.forEach((child) => {
-          // Add parent-child edge
+      let deepestY = y + PROJECT_H;
+
+      // --- Sessions wrapped into rows of max 3, org-chart style ---
+      // Edge sessions of each row carry their doc-list box on their SIDE
+      // (left col -> left side, right col -> right side, middle -> below).
+      if (projectSessions.length > 0) {
+        const firstRowY = y + PROJECT_H + LEVEL_GAP;
+        let rowTopY = firstRowY;
+
+        for (let s = 0; s < projectSessions.length; s += SESSIONS_PER_ROW) {
+          const rowSessions = projectSessions.slice(s, s + SESSIONS_PER_ROW);
+          const cols = rowSessions.length;
+          const rowW = cols * sessionCellW + (cols - 1) * SESSION_ROW_GAP;
+          const rowStartX = x + (subtreeW - rowW) / 2;
+          let rowBottomY = rowTopY + SESSION_H;
+
+          rowSessions.forEach((session, ci) => {
+            const sessionId = session.session_id || session.id;
+            const sessionDocs = showDocuments ? docsBySession.get(sessionId) || [] : [];
+
+            // Doc placement: left col -> left side, right col -> right side,
+            // single/middle sessions -> below.
+            const side: 'left' | 'right' | 'below' =
+              !showDocuments || cols === 1
+                ? 'below'
+                : ci === 0
+                ? 'left'
+                : ci === cols - 1
+                ? 'right'
+                : 'below';
+
+            const cellX = rowStartX + ci * (sessionCellW + SESSION_ROW_GAP);
+            const sx =
+              side === 'left'
+                ? cellX + DOCLIST_W + DOCLIST_SIDE_GAP
+                : side === 'right'
+                ? cellX
+                : cellX + (sessionCellW - SESSION_W) / 2;
+
+            nodes.push({
+              id: `session-${sessionId}`,
+              type: 'session',
+              position: { x: sx, y: rowTopY },
+              data: {
+                session,
+                documentCount: (docsBySession.get(sessionId) || []).length,
+                onNavigate: () =>
+                  navRef.current.onNavigateToSession?.(sessionId, projectId),
+              },
+            });
+
+            edges.push({
+              id: `edge-project-${projectId}-session-${sessionId}`,
+              source: `project-${projectId}`,
+              target: `session-${sessionId}`,
+              type: 'step',
+              animated: false,
+              style: { stroke: '#2563eb', strokeWidth: 2.5 },
+              markerEnd: {
+                type: MarkerType.ArrowClosed,
+                color: '#2563eb',
+                width: 20,
+                height: 20,
+              },
+            });
+
+            rowBottomY = Math.max(rowBottomY, rowTopY + SESSION_H);
+
+            // --- ONE compact doc-list box per session ---
+            if (showDocuments && sessionDocs.length > 0) {
+              const listH = estimateDocListHeight(sessionDocs.length);
+              const dx =
+                side === 'left'
+                  ? cellX
+                  : side === 'right'
+                  ? sx + SESSION_W + DOCLIST_SIDE_GAP
+                  : sx;
+              const dy =
+                side === 'below'
+                  ? rowTopY + SESSION_H + DOCLIST_BELOW_GAP
+                  : rowTopY + Math.max(0, (SESSION_H - listH) / 2);
+
+              nodes.push({
+                id: `doclist-${sessionId}`,
+                type: 'doclist',
+                position: { x: dx, y: dy },
+                data: {
+                  documents: sessionDocs,
+                  matched: false,
+                  onOpenDocument: (docId: string) => {
+                    const doc = sessionDocs.find(d => d.document_id === docId);
+                    if (doc) {
+                      setSelectedDoc({ doc, sessionId, projectId });
+                      navRef.current.onNavigateToDocument?.(docId);
+                    }
+                  },
+                },
+              });
+              edges.push({
+                id: `edge-session-${sessionId}-doclist`,
+                source: `session-${sessionId}`,
+                target: `doclist-${sessionId}`,
+                type: 'step',
+                animated: false,
+                style: { stroke: '#db2777', strokeWidth: 1.75 },
+                markerEnd: {
+                  type: MarkerType.ArrowClosed,
+                  color: '#db2777',
+                  width: 16,
+                  height: 16,
+                },
+              });
+              rowBottomY = Math.max(
+                rowBottomY,
+                side === 'below' ? dy + listH : dy + Math.min(listH, SESSION_H)
+              );
+            }
+          });
+
+          rowTopY = rowBottomY + SESSION_ROW_GAP_V;
+        }
+
+        deepestY = Math.max(deepestY, rowTopY - SESSION_ROW_GAP_V);
+      }
+
+      // --- Child-project subtrees laid out below the entire block ---
+      const children = project.children || [];
+      if (children.length > 0) {
+        const childStartY = deepestY + LEVEL_GAP;
+        let childCursorX = x;
+        children.forEach(child => {
           edges.push({
-            id: `edge-parent-${project.project_id}-child-${child.project_id}`,
-            source: `project-${project.project_id}`,
+            id: `edge-parent-${projectId}-child-${child.project_id}`,
+            source: `project-${projectId}`,
             target: `project-${child.project_id}`,
-            type: 'step', // Orthogonal edges (90° angles)
+            type: 'step',
             animated: false,
             style: { stroke: '#9333ea', strokeWidth: 3, strokeDasharray: '8,4' },
             markerEnd: {
@@ -176,130 +349,181 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               height: 25,
             },
           });
-          
-          const childY = y + verticalSpacing;
-          
-          // Recursively layout child and get its bottom-most Y position
-          const childBottomY = layoutNode(child, currentChildX, childY, level + 1);
-          maxSubtreeHeight = Math.max(maxSubtreeHeight, childBottomY);
-          
-          // Move X position for next sibling
-          const childWidth = calculateSubtreeWidth(child);
-          currentChildX += childWidth + siblingSpacing;
+
+          layoutNode(child, childCursorX, childStartY);
+          childCursorX += calculateSubtreeWidth(child) + SIBLING_GAP;
         });
       }
-      
-      // Layout sessions vertically below project (or below all children if they exist)
-      if (projectSessions.length > 0) {
-        const sessionX = nodeX + sessionHorizontalOffset;
-        let currentSessionY = maxSubtreeHeight;
-        
-        projectSessions.forEach((session, index) => {
-          const sessionId = session.session_id || session.id;
-          const sessionDocs = allDocuments.filter(d => d.session_id === sessionId);
-          const sessionY = currentSessionY + (index * sessionVerticalSpacing);
 
-          nodes.push({
-            id: `session-${sessionId}`,
-            type: 'session',
-            position: { x: sessionX, y: sessionY },
-            data: {
-              session,
-              documentCount: sessionDocs.length,
-              onNavigate: () => onNavigateToSession?.(sessionId, project.project_id),
-            },
-          });
-
-          // Add edge from project to session
-          edges.push({
-            id: `edge-project-${project.project_id}-session-${sessionId}`,
-            source: `project-${project.project_id}`,
-            target: `session-${sessionId}`,
-            type: 'step', // Orthogonal edges
-            animated: false,
-            style: { stroke: '#2563eb', strokeWidth: 2.5 },
-            markerEnd: {
-              type: MarkerType.ArrowClosed,
-              color: '#2563eb',
-              width: 20,
-              height: 20,
-            },
-          });
-        });
-        
-        // Update max height if sessions extend lower
-        if (projectSessions.length > 0) {
-          maxSubtreeHeight = currentSessionY + (projectSessions.length * sessionVerticalSpacing);
-        }
-      }
-      
-      // Return the bottom-most Y coordinate of this subtree
-      return maxSubtreeHeight;
+      // Bottom-most Y of this subtree is resolved by recursion; the caller
+      // only needs this subtree's own depth for sibling alignment.
+      return deepestY;
     };
 
-    // Layout root projects horizontally in a row at the top
-    let currentX = 100;
-    rootProjects.forEach((rootProject) => {
-      layoutNode(rootProject, currentX, startY, 0);
-      const projectWidth = calculateSubtreeWidth(rootProject);
-      currentX += projectWidth + siblingSpacing; // Move right for next root project
+    // Layout root projects horizontally at the top
+    let currentX = 40;
+    rootProjects.forEach(rootProject => {
+      layoutNode(rootProject, currentX, 40);
+      currentX += calculateSubtreeWidth(rootProject) + SIBLING_GAP * 2;
     });
 
-    return { nodes, edges, stats };
-  }, [projects, allSessions, allDocuments, onNavigateToProject, onNavigateToSession, onNavigateToDocument]);
+    return { nodes, edges, stats, orphanSessionIds, orphanDocumentIds };
+    // NOTE: navigation callbacks intentionally excluded — read through navRef
+  }, [projects, allSessions, allDocuments, showDocuments]);
 
-  const [nodes, , onNodesChange] = useNodesState(initialNodes);
-  const [edges, , onEdgesChange] = useEdgesState(initialEdges);
+  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+
+  // Re-sync graph when underlying data changes (fixes stale-node bug).
+  // User-dragged positions are discarded on data change — data is truth.
+  useEffect(() => {
+    setNodes(initialNodes);
+    setEdges(initialEdges);
+  }, [initialNodes, initialEdges, setNodes, setEdges]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
-    return nodes.filter(node => {
-      if (node.type === 'project' && !showProjects) return false;
-      if (node.type === 'session' && !showSessions) return false;
-      if (node.type === 'document' && !showDocuments) return false;
-      return true;
-    });
-  }, [nodes, showProjects, showSessions, showDocuments]);
+    const orphanIdSet =
+      orphanFilter === 'sessions'
+        ? new Set(orphanSessionIds)
+        : orphanFilter === 'documents'
+        ? new Set(orphanDocumentIds)
+        : null;
+
+    const q = searchQuery.trim().toLowerCase();
+    const matchSet = new Set<string>();
+    if (q) {
+      initialNodes.forEach(n => {
+        const hay =
+          n.type === 'project'
+            ? `${n.data.project.project_name} ${n.data.project.project_id}`
+            : n.type === 'session'
+            ? `${n.data.session.name} ${n.data.session.display_id}`
+            : (n.data.documents || [])
+                .map((d: { title: string; doc_type: string }) => `${d.title} ${d.doc_type}`)
+                .join(' ');
+        if (hay.toLowerCase().includes(q)) matchSet.add(n.id);
+      });
+    }
+
+    return nodes
+      .filter(node => {
+        if (node.type === 'project' && !showProjects) return false;
+        if (node.type === 'session' && !showSessions) return false;
+        if (node.type === 'doclist' && !showDocuments) return false;
+        // Orphan-only mode: keep only the orphaned entities themselves
+        if (orphanIdSet && !orphanIdSet.has(node.id.replace(/^(session|doclist)-/, ''))) return false;
+        return true;
+      })
+      .map(node =>
+        q && matchSet.has(node.id)
+          ? { ...node, data: { ...node.data, matched: true } }
+          : node
+      );
+  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes]);
 
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
     const visibleNodeIds = new Set(filteredNodes.map(n => n.id));
-    return edges.filter(edge => 
+    return edges.filter(edge =>
       visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)
     );
   }, [edges, filteredNodes]);
 
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
+    setSelectedDoc(null);
     setSelectedNode(node);
   }, []);
 
+  // ESC: first press clears selection, second closes (overlay only —
+  // embedded graphs live inside host modals that own their ESC semantics).
+  useEffect(() => {
+    if (variant !== 'overlay') return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setSelectedNode(prev => {
+        if (prev) return null;
+        setSelectedDoc(prevDoc => {
+          if (prevDoc) return null;
+          onClose();
+          return prevDoc;
+        });
+        return prev;
+      });
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [variant, onClose]);
+
+  // Navigate away from the graph; only overlay mode owns closing the layer
+  const handleNavigateAway = useCallback((navigate: () => void) => {
+    navigate();
+    if (variant === 'overlay') onClose();
+  }, [variant, onClose]);
+
   const onNodeDoubleClick = useCallback((_event: React.MouseEvent, node: Node) => {
     if (node.data.onNavigate) {
-      node.data.onNavigate();
-      onClose();
+      handleNavigateAway(node.data.onNavigate);
     }
-  }, [onClose]);
+  }, [handleNavigateAway]);
+
+  const isEmpty = initialNodes.length === 0;
+  const filterKey = `${showProjects}-${showSessions}-${showDocuments}`;
+
+  if (loading || isEmpty) {
+    const isEmbedded = variant === 'embedded';
+    return (
+      <div
+        className={`${
+          isEmbedded ? 'relative h-full w-full' : 'fixed inset-0 z-50'
+        } bg-zinc-950 flex items-center justify-center`}
+      >
+        {loading ? (
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-8 h-8 border-2 border-zinc-700 border-t-purple-500 rounded-full animate-spin" />
+            <span className="text-sm text-zinc-400">Loading graph data…</span>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-2 text-center px-6">
+            <Network className="w-10 h-10 text-zinc-700" />
+            <div className="text-sm font-medium text-zinc-300">Nothing to visualize</div>
+            <div className="text-xs text-zinc-500 max-w-xs">
+              No projects, sessions or documents matched. Adjust the filters or load data first.
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <div className="fixed inset-0 z-50 bg-zinc-950 flex flex-col">
+    <div
+      className={
+        variant === 'overlay'
+          ? 'fixed inset-0 z-50 bg-zinc-950 flex flex-col'
+          : 'relative h-full w-full bg-zinc-950 flex flex-col overflow-hidden'
+      }
+    >
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-900">
-        <div>
-          <h2 className="text-xl font-semibold text-zinc-100 flex items-center gap-2">
-            📊 Relationship Graph
-          </h2>
-          <p className="text-sm text-zinc-400 mt-1">
-            {stats.totalProjects} Projects • {stats.totalSessions} Sessions • {stats.totalDocuments} Documents
-          </p>
+      {!hideHeader && (
+        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-900">
+          <div>
+            <h2 className="text-xl font-semibold text-zinc-100 flex items-center gap-2">
+              📊 Relationship Graph
+            </h2>
+            <p className="text-sm text-zinc-400 mt-1">
+              {stats.totalProjects} Projects • {stats.totalSessions} Sessions • {stats.totalDocuments} Documents
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-zinc-800 rounded transition-colors"
+            title="Close"
+          >
+            <X className="w-5 h-5 text-zinc-400" />
+          </button>
         </div>
-        <button
-          onClick={onClose}
-          className="p-2 hover:bg-zinc-800 rounded transition-colors"
-          title="Close"
-        >
-          <X className="w-5 h-5 text-zinc-400" />
-        </button>
-      </div>
+      )}
 
       {/* Controls Bar */}
       <div className="flex items-center justify-between px-6 py-3 border-b border-zinc-800 bg-zinc-900/50">
@@ -334,25 +558,71 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           </label>
         </div>
 
-        {stats.orphanedSessions > 0 || stats.orphanedDocuments > 0 ? (
-          <div className="flex items-center gap-4 text-sm">
+        <div className="flex items-center gap-4">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search name / id…"
+            className="w-44 px-3 py-1.5 text-sm bg-zinc-800 border border-zinc-700 rounded text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="text-xs text-zinc-400 hover:text-zinc-200"
+              title="Clear search"
+            >
+              clear
+            </button>
+          )}
+        </div>
+
+        {(stats.orphanedSessions > 0 || stats.orphanedDocuments > 0 || orphanFilter !== 'none') && (
+          <div className="flex items-center gap-3 text-sm">
             {stats.orphanedSessions > 0 && (
-              <div className="px-3 py-1 bg-amber-900/30 border border-amber-800 rounded text-amber-300">
+              <button
+                onClick={() => setOrphanFilter(f => (f === 'sessions' ? 'none' : 'sessions'))}
+                className={`px-3 py-1 rounded border transition-colors ${
+                  orphanFilter === 'sessions'
+                    ? 'bg-amber-600/60 border-amber-500 text-white'
+                    : 'bg-amber-900/30 border-amber-800 text-amber-300 hover:bg-amber-900/50'
+                }`}
+                title={orphanFilter === 'sessions' ? 'Showing only orphaned sessions — click to reset' : 'Show only orphaned sessions'}
+              >
                 ⚠️ {stats.orphanedSessions} orphaned sessions
-              </div>
+              </button>
             )}
             {stats.orphanedDocuments > 0 && (
-              <div className="px-3 py-1 bg-amber-900/30 border border-amber-800 rounded text-amber-300">
+              <button
+                onClick={() => setOrphanFilter(f => (f === 'documents' ? 'none' : 'documents'))}
+                className={`px-3 py-1 rounded border transition-colors ${
+                  orphanFilter === 'documents'
+                    ? 'bg-amber-600/60 border-amber-500 text-white'
+                    : 'bg-amber-900/30 border-amber-800 text-amber-300 hover:bg-amber-900/50'
+                }`}
+                title={orphanFilter === 'documents' ? 'Showing only orphaned documents — click to reset' : 'Show only orphaned documents'}
+              >
                 ⚠️ {stats.orphanedDocuments} orphaned documents
-              </div>
+              </button>
+            )}
+            {orphanFilter !== 'none' && (
+              <button
+                onClick={() => setOrphanFilter('none')}
+                className="text-xs text-zinc-400 hover:text-zinc-200"
+              >
+                show all
+              </button>
             )}
           </div>
-        ) : null}
+        )}
       </div>
 
       {/* Graph Canvas */}
-      <div className="flex-1 relative">
+      <div className="flex-1 relative min-h-0">
+        {/* key forces a remount (and thus fitView) when the visible node set
+            changes shape — otherwise the viewport stays zoomed into empty space */}
         <ReactFlow
+          key={filterKey}
           nodes={filteredNodes}
           edges={filteredEdges}
           onNodesChange={onNodesChange}
@@ -362,6 +632,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
           fitView
+          minZoom={0.1}
           attributionPosition="bottom-left"
           className="bg-zinc-950"
         >
@@ -371,7 +642,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             nodeColor={(node) => {
               if (node.type === 'project') return '#581c87';
               if (node.type === 'session') return '#1e3a8a';
-              if (node.type === 'document') return '#831843';
+              if (node.type === 'doclist') return '#831843';
               return '#27272a';
             }}
             maskColor="rgba(0, 0, 0, 0.6)"
@@ -381,14 +652,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
         {/* Selected Node Detail Panel */}
         {selectedNode && (
-          <div className="absolute top-4 right-4 w-80 bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl p-4">
+          <div className="absolute top-4 right-4 w-80 max-w-[calc(100%-2rem)] bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl p-4 z-10">
             <div className="flex items-start justify-between mb-3">
               <div>
                 <div className="text-xs text-zinc-500 uppercase">{selectedNode.type}</div>
                 <div className="text-sm font-semibold text-zinc-100 mt-1">
                   {selectedNode.type === 'project' && selectedNode.data.project.project_name}
                   {selectedNode.type === 'session' && selectedNode.data.session.name}
-                  {selectedNode.type === 'document' && selectedNode.data.document.title}
                 </div>
               </div>
               <button
@@ -431,30 +701,65 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                   </div>
                 </>
               )}
-
-              {selectedNode.type === 'document' && (
-                <>
-                  <div className="flex justify-between text-zinc-400">
-                    <span>Type:</span>
-                    <span className="text-zinc-200">{selectedNode.data.document.doc_type}</span>
-                  </div>
-                  <div className="text-xs text-zinc-500 mt-2">
-                    Created: {new Date(selectedNode.data.document.created_at).toLocaleDateString()}
-                  </div>
-                </>
-              )}
             </div>
 
             <button
               onClick={() => {
                 if (selectedNode.data.onNavigate) {
-                  selectedNode.data.onNavigate();
-                  onClose();
+                  handleNavigateAway(selectedNode.data.onNavigate);
                 }
               }}
               className="w-full mt-4 px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded text-sm font-medium transition-colors"
             >
               View Details
+            </button>
+          </div>
+        )}
+
+        {/* Selected Document card — internal, works in every entry point */}
+        {selectedDoc && (
+          <div className="absolute top-4 right-4 w-80 max-w-[calc(100%-2rem)] bg-zinc-900 border border-pink-800 rounded-lg shadow-2xl p-4 z-10">
+            <div className="flex items-start justify-between mb-3">
+              <div>
+                <div className="text-xs text-pink-400 uppercase">Document</div>
+                <div className="text-sm font-semibold text-zinc-100 mt-1 line-clamp-2">
+                  {selectedDoc.doc.title}
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedDoc(null)}
+                className="p-1 hover:bg-zinc-800 rounded transition-colors"
+              >
+                <X className="w-4 h-4 text-zinc-400" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between text-zinc-400">
+                <span>Type:</span>
+                <span className="text-zinc-200">{selectedDoc.doc.doc_type}</span>
+              </div>
+              <div className="flex justify-between text-zinc-400">
+                <span>Session:</span>
+                <span className="text-zinc-200 font-mono">{selectedDoc.sessionId.slice(0, 12)}…</span>
+              </div>
+              <div className="text-xs text-zinc-500 mt-2">
+                Created: {new Date(selectedDoc.doc.created_at).toLocaleDateString()}
+              </div>
+            </div>
+
+            <button
+              onClick={() =>
+                handleNavigateAway(() =>
+                  navRef.current.onNavigateToSession?.(
+                    selectedDoc.sessionId,
+                    selectedDoc.projectId
+                  )
+                )
+              }
+              className="w-full mt-4 px-3 py-2 bg-pink-600 hover:bg-pink-700 text-white rounded text-sm font-medium transition-colors"
+            >
+              Open Session
             </button>
           </div>
         )}

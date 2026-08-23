@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Loader, AlertCircle } from 'lucide-react';
 import { RelationshipGraph } from '../../data/components/RelationshipGraph';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
+import { mcpDocumentBridge } from '../../../services/data/McpDocumentBridge';
 
 interface GraphLensProps {
   onClose?: () => void;
@@ -21,12 +22,11 @@ export const GraphLens: React.FC<GraphLensProps> = ({ onClose, onNavigateToSessi
       setLoading(true);
       setError(null);
       try {
-        const [allSessions, allProjects, allDocsResult] = await Promise.all([
+        const [allSessions, allProjects, allDocs] = await Promise.all([
           taqwinDataService.listSessions(200),
           taqwinDataService.listProjects(),
-          taqwinDataService.getSessionDocuments('').catch(() => [] as any[]),
+          mcpDocumentBridge.listAllDocuments().catch(() => [] as any[]),
         ]);
-        const allDocs: any[] = allDocsResult;
         setSessions(allSessions.map((s: any) => ({
           session_id: s.session_id || s.id,
           display_id: s.display_id || '',
@@ -71,6 +71,7 @@ export const GraphLens: React.FC<GraphLensProps> = ({ onClose, onNavigateToSessi
   return (
     <div className="h-full">
       <RelationshipGraph
+        variant="embedded"
         projects={projects}
         allSessions={sessions}
         allDocuments={documents}

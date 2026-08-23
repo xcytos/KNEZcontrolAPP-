@@ -26,7 +26,7 @@ export const DocumentNode = memo(({ data }: NodeProps) => {
         className="w-2 h-2 !bg-pink-600"
       />
       
-      <div className="w-[150px] bg-pink-900/40 border border-pink-600 rounded-md p-2 shadow-lg hover:shadow-pink-600/50 transition-all cursor-pointer">
+      <div className={`w-[150px] bg-pink-900/40 border border-pink-600 rounded-md p-2 shadow-lg hover:shadow-pink-600/50 transition-all cursor-pointer ${data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''}`}>
         <div className="flex items-center gap-1.5 mb-1">
           <Icon className="w-3 h-3 text-pink-300 flex-shrink-0" />
           <div className="text-[10px] text-pink-300 font-semibold uppercase truncate">

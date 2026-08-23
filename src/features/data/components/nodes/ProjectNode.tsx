@@ -11,7 +11,7 @@ export const ProjectNode = memo(({ data }: NodeProps) => {
         className="w-3 h-3 !bg-purple-600"
       />
       
-      <div className="w-[220px] bg-purple-900/40 border-2 border-purple-600 rounded-lg p-4 shadow-lg hover:shadow-purple-600/50 transition-all cursor-pointer">
+      <div className={`w-[220px] bg-purple-900/40 border-2 border-purple-600 rounded-lg p-4 shadow-lg hover:shadow-purple-600/50 transition-all cursor-pointer ${data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''}`}>
         <div className="flex items-start justify-between mb-2">
           <div className="flex-1">
             <div className="text-xs text-purple-300 font-semibold mb-1">PROJECT</div>
