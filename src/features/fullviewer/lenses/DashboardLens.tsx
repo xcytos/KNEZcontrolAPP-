@@ -10,6 +10,7 @@ export const DashboardLens: React.FC = () => {
     sessionContext, setSessionContext,
     navigation, setActiveSubTab,
     setSelectedSessionId, setSelectedProjectId, setViewLevel,
+    requestSqliteNavigate,
   } = useFullViewer();
   const { selectedSessionId, selectedProjectId, viewLevel } = navigation;
 
@@ -52,7 +53,9 @@ export const DashboardLens: React.FC = () => {
       <div className="flex-1 flex flex-col overflow-hidden">
         <div className="flex-1 flex flex-col overflow-hidden" style={{ display: navigation.activeSubTab === 'hierarchy' ? 'flex' : 'none' }}>
           <TaqwinHierarchicalView
-            onNavigateToSqlite={() => {}}
+            onNavigateToSqlite={(tableName, filter, issueType) =>
+              requestSqliteNavigate({ tableName, filter, issueType })
+            }
             onActivityContextChange={handleActivityContextChange}
             controlledNavigation={{
               viewLevel,

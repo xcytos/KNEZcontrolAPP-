@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import type { LensType, LayoutMode, RightPanelContent, SessionContext, FullViewerState, NavigationState, DashboardSubTab, ViewLevel } from './types';
+import type { LensType, LayoutMode, RightPanelContent, SessionContext, FullViewerState, NavigationState, DashboardSubTab, ViewLevel, SqliteNavigateRequest } from './types';
 
 interface FullViewerContextType extends FullViewerState {
   setActiveLens: (lens: LensType) => void;
@@ -15,6 +15,8 @@ interface FullViewerContextType extends FullViewerState {
   setSelectedSessionId: (id: string | null) => void;
   setSearchTerm: (term: string) => void;
   setViewMode: (mode: 'timeline' | 'sections') => void;
+  requestSqliteNavigate: (req: Omit<SqliteNavigateRequest, 'ts'>) => void;
+  clearSqliteNavigateRequest: () => void;
 }
 
 const defaultNavigation: NavigationState = {
@@ -105,6 +107,18 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, viewMode: mode } }));
   }, []);
 
+  const requestSqliteNavigate = useCallback((req: Omit<SqliteNavigateRequest, 'ts'>) => {
+    setState(prev => ({
+      ...prev,
+      activeLens: 'explorer',
+      sqliteNavigateRequest: { ...req, ts: Date.now() },
+    }));
+  }, []);
+
+  const clearSqliteNavigateRequest = useCallback(() => {
+    setState(prev => ({ ...prev, sqliteNavigateRequest: null }));
+  }, []);
+
   return (
     <FullViewerContext.Provider value={{
       ...state,
@@ -121,6 +135,8 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
       setSelectedSessionId,
       setSearchTerm,
       setViewMode,
+      requestSqliteNavigate,
+      clearSqliteNavigateRequest,
     }}>
       {children}
     </FullViewerContext.Provider>

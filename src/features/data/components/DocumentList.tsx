@@ -1,5 +1,6 @@
 import React from 'react';
 import { FileText, AlertCircle, ExternalLink } from 'lucide-react';
+import { formatDateTime } from '../../../utils/datetime';
 
 export interface Document {
   document_id: string;
@@ -82,10 +83,18 @@ export const DocumentList: React.FC<DocumentListProps> = ({
         <div
           key={doc.document_id}
           onClick={() => onDocumentClick?.(doc)}
+          onKeyDown={(e) => {
+            if (onDocumentClick && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              onDocumentClick(doc);
+            }
+          }}
+          role={onDocumentClick ? 'button' : undefined}
+          tabIndex={onDocumentClick ? 0 : undefined}
           className={`
             ${compact ? 'p-3' : 'p-4'}
             bg-zinc-800/40 border border-zinc-700/50 rounded-lg
-            ${onDocumentClick ? 'hover:bg-zinc-800/60 hover:border-pink-600/50 cursor-pointer' : ''}
+            ${onDocumentClick ? 'hover:bg-zinc-800/60 hover:border-pink-600/50 cursor-pointer focus:outline-none focus-visible:border-pink-500' : ''}
             transition-all duration-200
           `}
         >
@@ -111,7 +120,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
             {doc.checkpoint_id && (
               <div className="font-mono">Checkpoint: {doc.checkpoint_id}</div>
             )}
-            <div>Created: {new Date(doc.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
+            <div>Created: {formatDateTime(doc.created_at)}</div>
           </div>
 
           {doc.tags && doc.tags.length > 0 && (
@@ -139,7 +148,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
             {doc.file_path && (
               <div className="text-[10px] text-cyan-400 flex items-center gap-1">
                 <ExternalLink className="w-3 h-3" />
-                {doc.file_path.split('/').pop()}
+                {doc.file_path.split(/[\\/]/).pop()}
               </div>
             )}
           </div>

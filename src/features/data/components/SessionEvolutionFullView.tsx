@@ -216,6 +216,15 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     loadSessionData();
   }, [sessionId]); // stable — sessionId from props only changes on deliberate selection
 
+  // ESC closes the modal (tooltip on the close button promises this)
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onClose]);
+
   const handleExport = useCallback((format: 'json' | 'markdown') => {
     if (!sessionData) return;
 

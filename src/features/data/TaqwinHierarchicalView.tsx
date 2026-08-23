@@ -215,7 +215,8 @@ export const TaqwinHierarchicalView: React.FC<{
   const loadProjectSessions = async (projectId: string) => {
     try {
       setError(null);
-      
+      setLoading(true);
+
       // Find the project in hierarchy
       const findProject = (projects: Project[], id: string): Project | null => {
         for (const p of projects) {
@@ -293,6 +294,8 @@ export const TaqwinHierarchicalView: React.FC<{
       const errorMsg = `Failed to load sessions: ${err instanceof Error ? err.message : 'Unknown error'}`;
       console.error('[TaqwinHierarchicalView] Error loading sessions:', err);
       setError(errorMsg);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -516,9 +519,9 @@ export const TaqwinHierarchicalView: React.FC<{
         return;
       }
 
-      // Generate timestamp in IST
+      // Timestamp for SQLite (stored as UTC "YYYY-MM-DD HH:MM:SS")
       const now = new Date();
-      const istTimestamp = new Date(now.getTime() + (5.5 * 60 * 60 * 1000)).toISOString().replace('T', ' ').substring(0, 19);
+      const istTimestamp = now.toISOString().replace('T', ' ').substring(0, 19);
 
       // Insert project into database.
       // NOTE: the tauri command has no parameter binding, so EVERY user-supplied

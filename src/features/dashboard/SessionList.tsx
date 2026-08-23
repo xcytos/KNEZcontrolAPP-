@@ -137,7 +137,15 @@ export const SessionList: React.FC<SessionListProps> = ({
                 <div
                   key={sessionId}
                   onClick={() => onSessionClick?.(sessionId)}
-                  className={`p-2.5 rounded border transition-all cursor-pointer ${getStatusColor(status)} ${
+                  onKeyDown={(e) => {
+                    if (onSessionClick && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onSessionClick(sessionId);
+                    }
+                  }}
+                  role={onSessionClick ? 'button' : undefined}
+                  tabIndex={onSessionClick ? 0 : undefined}
+                  className={`p-2.5 rounded border transition-all cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${getStatusColor(status)} ${
                     isCurrent ? 'ring-1 ring-blue-500' : ''
                   } ${isMonitored ? 'ring-1 ring-green-500' : ''} ${onSessionClick ? 'hover:bg-zinc-800/50' : ''}`}
                 >

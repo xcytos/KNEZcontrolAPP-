@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { HardDrive, Server, Search, GitBranch } from 'lucide-react';
 import { ControlAppDataView } from './ControlAppDataView';
 import { PostgresDataView } from './PostgresDataView';
@@ -13,9 +13,26 @@ interface SqliteBrowserState {
   issueType?: string;
 }
 
-export const DataExplorer: React.FC = () => {
-  const [activeSource, setActiveSource] = useState<DataSource>('control-app');
-  const [sqliteBrowserState, setSqliteBrowserState] = useState<SqliteBrowserState>({});
+interface DataExplorerProps {
+  /** preselect a data source (e.g. deep-link from dashboard integrity rows) */
+  initialSource?: DataSource;
+  initialSqliteBrowserState?: SqliteBrowserState;
+}
+
+export const DataExplorer: React.FC<DataExplorerProps> = ({
+  initialSource,
+  initialSqliteBrowserState,
+}) => {
+  const [activeSource, setActiveSource] = useState<DataSource>(initialSource ?? 'control-app');
+  const [sqliteBrowserState, setSqliteBrowserState] = useState<SqliteBrowserState>(
+    initialSqliteBrowserState ?? {}
+  );
+
+  // React to new deep-link requests arriving while mounted
+  useEffect(() => {
+    if (initialSource) setActiveSource(initialSource);
+    if (initialSqliteBrowserState) setSqliteBrowserState(initialSqliteBrowserState);
+  }, [initialSource, initialSqliteBrowserState]);
 
   const sources = [
     { 

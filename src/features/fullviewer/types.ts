@@ -39,6 +39,16 @@ export interface FullViewerState {
   sessionContext: SessionContext;
   showActivityBar: boolean;
   navigation: NavigationState;
+  /** Pending deep-link into Explorer's SQLite browser (from integrity rows) */
+  sqliteNavigateRequest?: SqliteNavigateRequest | null;
+}
+
+export interface SqliteNavigateRequest {
+  tableName: string;
+  filter?: string;
+  issueType?: string;
+  /** bumped on every request so consumers can detect re-navigation */
+  ts: number;
 }
 
 export interface LensDefinition {
