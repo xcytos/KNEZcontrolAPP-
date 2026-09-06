@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Knez Control App - Session Visualization Architecture",
+    "subtitle": "Data flow for session management and visualization",
+    "output": "dashboard-architecture.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "tauri", "type": "frontend", "label": "Tauri Shell", "pos": [100, 40], "size": [100, 50] },
+    { "id": "react", "type": "frontend", "label": "React App", "pos": [100, 160], "size": [100, 50] },
+    { "id": "viewer", "type": "frontend", "label": "FullViewer", "sublabel": "Tab Router", "pos": [100, 280], "size": [110, 50] },
+    { "id": "hierarchy", "type": "frontend", "label": "Hierarchy", "sublabel": "Tree View", "pos": [300, 160], "size": [110, 50] },
+    { "id": "graph", "type": "frontend", "label": "Graph", "sublabel": "Network Viz", "pos": [300, 280], "size": [110, 50] },
+    { "id": "panel", "type": "frontend", "label": "Panel", "sublabel": "Sessions List", "pos": [300, 400], "size": [110, 50] },
+    { "id": "service", "type": "backend", "label": "TaqwinService", "pos": [300, 560], "size": [120, 50] },
+    { "id": "sqlite", "type": "database", "label": "SQLite", "pos": [100, 680], "size": [100, 50] },
+    { "id": "postgres", "type": "database", "label": "PostgreSQL", "pos": [300, 680], "size": [110, 50] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Frontend", "wraps": ["react", "viewer", "hierarchy", "graph", "panel"] }
+  ],
+  "connections": [
+    { "id": "c1", "from": "tauri", "to": "react", "variant": "emphasis", "fromSide": "bottom", "toSide": "top", "labelAt": [150, 104] },
+    { "id": "c2", "from": "react", "to": "viewer", "fromSide": "bottom", "toSide": "top" },
+    { "id": "c3", "from": "viewer", "to": "hierarchy", "label": "Navigate", "labelAt": [350, 220] },
+    { "id": "c4", "from": "viewer", "to": "graph", "label": "Graph Tab", "labelAt": [350, 340] },
+    { "id": "c5", "from": "panel", "to": "viewer", "label": "Select", "labelAt": [200, 450] },
+    { "id": "c6", "from": "panel", "to": "service", "label": "API", "fromSide": "bottom", "toSide": "top" },
+    { "id": "c7", "from": "service", "to": "sqlite", "label": "SQL", "variant": "emphasis", "fromSide": "bottom", "toSide": "top", "labelAt": [230, 630] },
+    { "id": "c8", "from": "service", "to": "postgres", "label": "Query", "variant": "emphasis", "fromSide": "bottom", "toSide": "top", "labelAt": [420, 640] }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Data Model", "items": ["SessionRecord: Core metadata", "SessionHierarchy: Aggregated data", "Document: PostgreSQL content"] },
+    { "dot": "emerald", "title": "Visualization", "items": ["Hierarchy: Project > Session tree", "Graph: Network visualization", "Panel: Live session list"] },
+    { "dot": "violet", "title": "State", "items": ["SessionContext: Central state", "SQLite: Sessions, events", "PostgreSQL: Documents"] }
+  ]
+}
