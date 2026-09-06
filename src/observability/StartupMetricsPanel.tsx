@@ -5,6 +5,7 @@ import {
   getLatestSample,
   getLastSessionSample,
 } from "./StartupMetrics";
+import { formatDateOnly } from '../utils/datetime';
 
 function ms(v: number): string {
   return `${v.toFixed(1)}ms`;
@@ -80,7 +81,7 @@ export const StartupMetricsPanel: React.FC = () => {
           <span className={`font-mono ${bootDelta <= 0 ? "text-green-400" : "text-red-400"}`}>
             {bootDelta > 0 ? "+" : ""}{bootDelta.toFixed(1)}ms
             <span className="text-zinc-600 ml-1">
-              ({previous ? new Date(previous.timestamp).toLocaleDateString() : "?"})
+              ({previous ? formatDateOnly(previous.timestamp) : "?"})
             </span>
           </span>
         </div>
@@ -103,7 +104,7 @@ export const StartupMetricsPanel: React.FC = () => {
                 >
                   <div className="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 bg-black text-[10px] px-2 py-1 rounded whitespace-nowrap z-10 text-zinc-300">
                     {ms(fmtBoot(s))}
-                    <span className="text-zinc-600 ml-1">{new Date(s.timestamp).toLocaleDateString()}</span>
+                    <span className="text-zinc-600 ml-1">{formatDateOnly(s.timestamp)}</span>
                   </div>
                 </div>
               );

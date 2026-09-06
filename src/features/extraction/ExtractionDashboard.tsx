@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Search, Database, Network, Activity, FileText, BarChart3, RefreshCw } from 'lucide-react';
+import { formatDateOnly } from '../../utils/datetime';
 
 interface ExtractionSession {
   session_id: string;
@@ -387,7 +388,7 @@ const [progress, setProgress] = useState(0);
                   </div>
                   <div className="text-right">
                     <p className="text-sm text-gray-500">{session.event_count} events</p>
-                    <p className="text-xs text-gray-400">{new Date(session.created_at).toLocaleDateString()}</p>
+                    <p className="text-xs text-gray-400">{formatDateOnly(session.created_at)}</p>
                   </div>
                 </div>
               </div>

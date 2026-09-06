@@ -3,6 +3,7 @@ import { Database, RefreshCw, AlertCircle, FolderOpen, Table2, Edit2, Trash2, Sa
 import { genericSqliteService } from '../../services/data/GenericSqliteService';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { open } from '@tauri-apps/plugin-dialog';
+import { formatDateOnly } from '../../utils/datetime';
 
 interface TableStats {
   name: string;
@@ -942,7 +943,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
                   <option value="">-- Select Session --</option>
                   {availableSessions.map((session) => (
                     <option key={session.session_id} value={session.session_id}>
-                      {session.display_id || session.session_id.substring(0, 8)} - {session.name || 'Unnamed'} ({new Date(session.created_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })})
+                      {session.display_id || session.session_id.substring(0, 8)} - {session.name || 'Unnamed'} ({formatDateOnly(session.created_at)})
                     </option>
                   ))}
                 </select>
