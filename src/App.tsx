@@ -23,6 +23,7 @@ import { E2EBanner } from './components/ui/E2EBanner';
 import { taqwinActivationService } from './services/infrastructure/activation/TaqwinActivationService';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { SessionProvider } from './contexts/SessionContext';
 import { analytics } from './services/analytics/AnalyticsService';
 import { logger } from './services/utils/LogService';
 import { features } from './config/features';
@@ -480,7 +481,9 @@ function App() {
         <ToastProvider>
           <ErrorBoundary>
              <ModelProvider>
-               <AppContent />
+               <SessionProvider>
+                 <AppContent />
+               </SessionProvider>
              </ModelProvider>
           </ErrorBoundary>
         </ToastProvider>

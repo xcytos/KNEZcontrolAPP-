@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import type { LensType, LayoutMode, RightPanelContent, SessionContext, FullViewerState, NavigationState, DashboardSubTab, ViewLevel, SqliteNavigateRequest } from './types';
+import type { LensType, LayoutMode, RightPanelContent, FullViewerState, NavigationState, DashboardSubTab, ViewLevel, SqliteNavigateRequest } from './types';
+import { useSession } from '../../contexts/SessionContext';
 
 interface FullViewerContextType extends FullViewerState {
   setActiveLens: (lens: LensType) => void;
   setLayoutMode: (mode: LayoutMode) => void;
   setSecondaryLens: (lens?: LensType) => void;
   setRightPanel: (panel: RightPanelContent) => void;
-  setSessionContext: (ctx: SessionContext) => void;
+  setSessionContext: (ctx: Record<string, any>) => void;
   toggleActivityBar: () => void;
   cycleLayoutMode: () => void;
   setActiveSubTab: (tab: DashboardSubTab) => void;
@@ -43,10 +44,18 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
   children,
   initialState,
 }) => {
+  const session = useSession();
+  
   const [state, setState] = useState<FullViewerState>({
     ...defaultState,
     ...initialState,
     navigation: { ...defaultNavigation, ...initialState?.navigation },
+    sessionContext: {
+      sessionId: session.currentSessionId || undefined,
+      sessionName: session.currentSessionName || undefined,
+      projectId: session.currentProjectId || undefined,
+      projectName: session.currentProjectName || undefined,
+    },
   });
 
   const setActiveLens = useCallback((lens: LensType) => {
@@ -65,10 +74,32 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     setState(prev => ({ ...prev, rightPanel: panel }));
   }, []);
 
-  const setSessionContext = useCallback((ctx: SessionContext) => {
+  const setSessionContext = useCallback((ctx: Record<string, any>) => {
     console.log(`[FullViewerContext] setSessionContext at ${new Date().toISOString()}:`, ctx);
-    setState(prev => ({ ...prev, sessionContext: ctx }));
-  }, []);
+    
+    // Handle both old format (sessionId, projectId) and new format (currentSessionId, currentProjectId)
+    const sessionId = ctx.currentSessionId ?? ctx.sessionId;
+    const sessionName = ctx.currentSessionName ?? ctx.sessionName;
+    const projectId = ctx.currentProjectId ?? ctx.projectId;
+    const projectName = ctx.currentProjectName ?? ctx.projectName;
+    
+    if (sessionId !== undefined) {
+      session.setSession(sessionId, sessionName, projectId, projectName);
+    } else if (projectId !== undefined) {
+      session.setProject(projectId, projectName);
+    }
+    
+    setState(prev => ({
+      ...prev,
+      sessionContext: {
+        ...prev.sessionContext,
+        sessionId: sessionId ?? prev.sessionContext.sessionId,
+        sessionName: sessionName ?? prev.sessionContext.sessionName,
+        projectId: projectId ?? prev.sessionContext.projectId,
+        projectName: projectName ?? prev.sessionContext.projectName,
+      },
+    }));
+  }, [session]);
 
   const toggleActivityBar = useCallback(() => {
     setState(prev => ({ ...prev, showActivityBar: !prev.showActivityBar }));
@@ -93,11 +124,17 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
 
   const setSelectedProjectId = useCallback((id: string | null) => {
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, selectedProjectId: id } }));
-  }, []);
+    if (id) {
+      session.setProject(id);
+    }
+  }, [session]);
 
   const setSelectedSessionId = useCallback((id: string | null) => {
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, selectedSessionId: id } }));
-  }, []);
+    if (id) {
+      session.setSession(id);
+    }
+  }, [session]);
 
   const setSearchTerm = useCallback((term: string) => {
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, searchTerm: term } }));

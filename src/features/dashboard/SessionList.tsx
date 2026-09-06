@@ -1,6 +1,8 @@
 import React from 'react';
-import { Activity, Clock, CheckCircle, Pause, Loader, GitBranch, Eye, EyeOff } from 'lucide-react';
+import { Loader, GitBranch, Eye, EyeOff } from 'lucide-react';
 import { SessionListItem } from '../../services/data/TaqwinDataService';
+import { getSessionStatusIcon, getSessionStatusColor } from '../../utils/status';
+import { getTimeAgo } from '../../utils/datetime';
 
 interface SessionListProps {
   currentSessionId?: string;
@@ -34,49 +36,6 @@ export const SessionList: React.FC<SessionListProps> = ({
     if (filterStatus === 'all') return true;
     return status === filterStatus;
   }).filter(Boolean);
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'active':
-        return <Activity className="w-4 h-4 text-green-400" />;
-      case 'paused':
-        return <Pause className="w-4 h-4 text-yellow-400" />;
-      case 'completed':
-        return <CheckCircle className="w-4 h-4 text-blue-400" />;
-      default:
-        return <Clock className="w-4 h-4 text-zinc-400" />;
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active':
-        return 'border-green-700 bg-green-900/10';
-      case 'paused':
-        return 'border-yellow-700 bg-yellow-900/10';
-      case 'completed':
-        return 'border-blue-700 bg-blue-900/10';
-      default:
-        return 'border-zinc-700 bg-zinc-900/10';
-    }
-  };
-
-  const getTimeAgo = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr);
-      const now = new Date();
-      const diffMs = now.getTime() - date.getTime();
-      const diffMins = Math.floor(diffMs / 60000);
-      if (diffMins < 1) return 'just now';
-      if (diffMins < 60) return `${diffMins}m ago`;
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) return `${diffHours}h ago`;
-      const diffDays = Math.floor(diffHours / 24);
-      return `${diffDays}d ago`;
-    } catch {
-      return '';
-    }
-  };
 
   return (
     <div className="flex flex-col h-full">
@@ -145,14 +104,14 @@ export const SessionList: React.FC<SessionListProps> = ({
                   }}
                   role={onSessionClick ? 'button' : undefined}
                   tabIndex={onSessionClick ? 0 : undefined}
-                  className={`p-2.5 rounded border transition-all cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${getStatusColor(status)} ${
+                  className={`p-2.5 rounded border transition-all cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400 ${getSessionStatusColor(status)} ${
                     isCurrent ? 'ring-1 ring-blue-500' : ''
                   } ${isMonitored ? 'ring-1 ring-green-500' : ''} ${onSessionClick ? 'hover:bg-zinc-800/50' : ''}`}
                 >
                   {/* Header Row */}
                   <div className="flex items-start justify-between mb-1.5">
                     <div className="flex items-start gap-1.5 flex-1 min-w-0">
-                      {getStatusIcon(status)}
+                      {getSessionStatusIcon(status)}
                       <div className="flex-1 min-w-0">
                         <div className="font-medium text-xs text-zinc-100 truncate">
                           {session.name || 'Unnamed Session'}
