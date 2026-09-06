@@ -8,8 +8,24 @@ interface DatabaseResponse<T> {
   error?: string;
 }
 
+export interface SessionRecord {
+  session_id: string;
+  display_id: string;
+  name: string;
+  status: string;
+  session_type?: string;
+  project_id?: string;
+  project_name?: string;
+  project_path?: string;
+  created_at: string;
+  updated_at?: string;
+  tags?: string;
+  checkpoint_count?: number;
+  type?: string;
+}
+
 export interface SessionHierarchy {
-  session: Record<string, any>;
+  session: SessionRecord;
   checkpoints: Record<string, any>[];
   events: Record<string, any>[];
   decisions: Record<string, any>[];

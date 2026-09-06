@@ -43,14 +43,16 @@ const SessionContext = createContext<SessionContextType | null>(null);
 export const SessionProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<SessionState>(defaultState);
   const navigationHistoryRef = useRef<SessionState[]>([]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
-  const pushHistory = useCallback((_newState: SessionState) => {
-    navigationHistoryRef.current = [...navigationHistoryRef.current.slice(-9), state];
-  }, [state]);
+  const pushHistory = useCallback(() => {
+    navigationHistoryRef.current = [...navigationHistoryRef.current.slice(-9), stateRef.current];
+  }, []);
 
   const setSession = useCallback((sessionId: string | null, sessionName?: string, projectId?: string, projectName?: string) => {
     setState(prev => {
-      pushHistory(prev);
+      pushHistory();
       return {
         ...prev,
         currentSessionId: sessionId,
@@ -65,7 +67,7 @@ export const SessionProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const setProject = useCallback((projectId: string | null, projectName?: string) => {
     setState(prev => {
-      pushHistory(prev);
+      pushHistory();
       return {
         ...prev,
         currentProjectId: projectId,
@@ -87,8 +89,8 @@ export const SessionProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, []);
 
   const clearSession = useCallback(() => {
-    setState(prev => {
-      pushHistory(prev);
+    setState(() => {
+      pushHistory();
       return {
         ...defaultState,
         lastUpdated: Date.now(),

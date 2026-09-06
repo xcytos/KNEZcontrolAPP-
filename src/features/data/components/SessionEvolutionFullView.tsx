@@ -51,7 +51,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
       if (!hierarchy || !hierarchy.session) {
         throw new Error(`Session not found: ${sessionId}`);
       }
-      const session = hierarchy.session as any;
+      const session = hierarchy.session;
       const checkpoints = hierarchy.checkpoints || [];
       
       // Fetch documents separately — they come from PostgreSQL via McpDocumentBridge, not SQLite
@@ -184,10 +184,10 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
           session_id: session.session_id,
           display_id: session.display_id || session.session_id,
           name: session.name,
-          status: session.status,
-          tags: session.tags || [],
+          status: (session.status as 'active' | 'paused' | 'completed' | 'delegated' | 'archived') || 'active',
+          tags: session.tags ? session.tags.split(',').map(t => t.trim()) : [],
           created_at: session.created_at,
-          updated_at: session.updated_at,
+          updated_at: session.updated_at || session.created_at,
           project_id: session.project_id,
           project_name: session.project_name || undefined,
           project_path: session.project_path,

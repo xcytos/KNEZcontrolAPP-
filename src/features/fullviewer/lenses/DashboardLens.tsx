@@ -29,21 +29,30 @@ export const DashboardLens: React.FC = () => {
   const [graphSessions, setGraphSessions] = useState<any[]>([]);
   const [graphDocuments, setGraphDocuments] = useState<any[]>([]);
   const [graphLoading, setGraphLoading] = useState(false);
+  const [graphError, setGraphError] = useState<string | null>(null);
 
   useEffect(() => {
     if (navigation.activeSubTab === 'graph') {
       setGraphLoading(true);
-      import('../../../services/data/TaqwinDataService').then(({ taqwinDataService }) => {
-        Promise.all([
-          taqwinDataService.getProjectHierarchy(),
-          taqwinDataService.listSessions(10000),
-          taqwinDataService.getSessionDocuments(''),
-        ]).then(([projects, sessions, documents]) => {
+      setGraphError(null);
+      import('../../../services/data/TaqwinDataService')
+        .then(({ taqwinDataService }) => {
+          return Promise.all([
+            taqwinDataService.getProjectHierarchy(),
+            taqwinDataService.listSessions(10000),
+            taqwinDataService.getSessionDocuments(''),
+          ]);
+        })
+        .then(([projects, sessions, documents]) => {
           setGraphProjects(projects);
           setGraphSessions(sessions);
           setGraphDocuments(documents);
-        }).finally(() => setGraphLoading(false));
-      });
+        })
+        .catch((err) => {
+          console.error('[DashboardLens] Failed to load graph data:', err);
+          setGraphError(err instanceof Error ? err.message : 'Failed to load graph data');
+        })
+        .finally(() => setGraphLoading(false));
     }
   }, [navigation.activeSubTab]);
 
@@ -113,6 +122,18 @@ export const DashboardLens: React.FC = () => {
               <div className="text-center">
                 <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                 <p className="text-sm text-zinc-400">Loading graph data...</p>
+              </div>
+            </div>
+          ) : graphError ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center">
+                <p className="text-sm text-red-400 mb-2">{graphError}</p>
+                <button
+                  onClick={() => setActiveSubTab('graph')}
+                  className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-xs text-zinc-300"
+                >
+                  Retry
+                </button>
               </div>
             </div>
           ) : (

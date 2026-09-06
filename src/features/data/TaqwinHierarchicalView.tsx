@@ -133,7 +133,7 @@ export const TaqwinHierarchicalView: React.FC<{
       if (viewLevel === 'session-detail' && selectedSessionId && hierarchy) {
         onActivityContextChange({
           sessionId: selectedSessionId,
-          sessionName: (hierarchy.session as any)?.name,
+          sessionName: hierarchy.session?.name,
           projectId: selectedProjectId || undefined,
         });
       } else if (viewLevel === 'sessions' && selectedProjectId) {
@@ -663,7 +663,7 @@ export const TaqwinHierarchicalView: React.FC<{
                     <>
                       <span className="text-zinc-600">/</span>
                       <span className="text-purple-300 font-medium whitespace-nowrap truncate">
-                        {(hierarchy.session as any).display_id}
+                        {hierarchy.session.display_id}
                       </span>
                     </>
                   )}
@@ -856,10 +856,10 @@ export const TaqwinHierarchicalView: React.FC<{
                   <>
                     <div className="bg-blue-900/40 border-l-4 border-blue-600 p-3 rounded-lg mb-3">
                       <div className="font-medium text-sm text-blue-100">
-                        {(hierarchy.session as any).name || 'Session'}
+                        {hierarchy.session.name || 'Session'}
                       </div>
                       <div className="text-xs text-blue-300 mt-1 font-mono">
-                        {(hierarchy.session as any).session_id}
+                        {hierarchy.session.session_id}
                       </div>
                       <div className="text-xs text-blue-200 mt-2">
                         📊 {hierarchy.checkpoints?.length || 0} checkpoints • {hierarchy.events?.length || 0} events
@@ -1186,7 +1186,7 @@ export const TaqwinHierarchicalView: React.FC<{
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1">
                     <h2 className="text-lg font-semibold text-zinc-100 mb-2">
-                      {(hierarchy.session as any).name || 'Session'}
+                      {hierarchy.session.name || 'Session'}
                     </h2>
                     
                     {/* Session Metadata */}
@@ -1194,27 +1194,27 @@ export const TaqwinHierarchicalView: React.FC<{
                       <div className="flex items-center gap-1.5 px-2 py-1 bg-zinc-800/50 rounded text-xs">
                         <Database className="w-3 h-3 text-zinc-400" />
                         <span className="text-zinc-500">Display ID:</span>
-                        <span className="font-mono text-zinc-300">{(hierarchy.session as any).display_id}</span>
+                        <span className="font-mono text-zinc-300">{hierarchy.session.display_id}</span>
                       </div>
                       
                       <div className="flex items-center gap-1.5 px-2 py-1 bg-zinc-800/50 rounded text-xs">
                         <Database className="w-3 h-3 text-zinc-400" />
                         <span className="text-zinc-500">Session ID:</span>
-                        <span className="font-mono text-zinc-300 text-[10px]">{(hierarchy.session as any).session_id}</span>
+                        <span className="font-mono text-zinc-300 text-[10px]">{hierarchy.session.session_id}</span>
                       </div>
                       
-                      {(hierarchy.session as any).session_type && (
+                      {hierarchy.session.session_type && (
                         <div className="flex items-center gap-1.5 px-2 py-1 bg-zinc-800/50 rounded text-xs">
                           <Layers className="w-3 h-3 text-zinc-400" />
-                          <span className="text-zinc-300">{(hierarchy.session as any).session_type}</span>
+                          <span className="text-zinc-300">{hierarchy.session.session_type}</span>
                         </div>
                       )}
                       
                       {onNavigateToGraph && (
                         <button
                           onClick={() => onNavigateToGraph(
-                            (hierarchy.session as any).session_id,
-                            (hierarchy.session as any).project_id
+                            hierarchy.session.session_id,
+                            hierarchy.session.project_id
                           )}
                           className="flex items-center gap-1.5 px-2 py-1 bg-purple-900/30 hover:bg-purple-900/50 border border-purple-700/50 rounded text-xs text-purple-300 transition-colors"
                           title="Open in Relationship Graph"
@@ -1281,8 +1281,8 @@ export const TaqwinHierarchicalView: React.FC<{
                 {viewMode === 'timeline' ? (
                   <SessionEvolutionChart
                     timeline={timeline}
-                    sessionStart={(hierarchy.session as any)?.created_at || ''}
-                    sessionEnd={(hierarchy.session as any)?.updated_at || new Date().toISOString()}
+                    sessionStart={hierarchy.session?.created_at || ''}
+                    sessionEnd={hierarchy.session?.updated_at || new Date().toISOString()}
                     sessionId={selectedSessionId || undefined}
                     onOpenFullView={() => setShowSessionFullView(true)}
                   />
