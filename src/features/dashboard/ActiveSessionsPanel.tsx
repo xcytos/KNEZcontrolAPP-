@@ -268,102 +268,106 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-zinc-950 gap-1 p-2">
+    <div className="flex flex-col h-full bg-zinc-950">
       {/* Top: Sessions List */}
-      <div className="flex flex-col border-b border-zinc-800 pb-2 max-h-[50%]">
+      <div className="flex flex-col border-b border-zinc-800 max-h-[55%]">
         {/* Header */}
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
-            <Activity className="w-3 h-3 text-green-400" />
+        <div className="flex items-center justify-between px-4 py-3">
+          <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+            <Activity className="w-4 h-4 text-green-400" />
             Sessions
+            <span className="text-[10px] font-normal text-zinc-500">({filteredSessions.length})</span>
           </h3>
           <button
             onClick={loadSessions}
-            className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] text-zinc-300 transition-colors"
+            className="p-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-md text-zinc-300 transition-colors"
           >
-            <RefreshCw className="w-3 h-3" />
+            <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Filter Buttons */}
-        <div className="flex gap-1 mb-2">
-          {(['all', 'active', 'paused'] as const).map((status) => (
-            <button
-              key={status}
-              onClick={() => setFilterStatus(status)}
-              className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-all ${
-                filterStatus === status
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
-              }`}
-            >
-              {status.charAt(0).toUpperCase() + status.slice(1)}
-              <span className="ml-1 px-1 py-0.5 rounded bg-zinc-900/50 text-[8px]">
-                {status === 'all'
-                  ? sessions.length
-                  : sessions.filter(s => (s as any).status === status).length}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* Search Input */}
-        <div className="relative mb-2">
-          <Search className="absolute left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500" />
-          <input
-            type="text"
-            placeholder="Search sessions..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-6 pr-2 py-1 bg-zinc-800 border border-zinc-700 rounded text-[10px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
-          />
-        </div>
-
-        {/* Project Filter */}
-        {uniqueProjects.length > 0 && (
-          <div className="flex gap-1 mb-2 flex-wrap">
-            <button
-              onClick={() => setFilterProject('all')}
-              className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-all ${
-                filterProject === 'all'
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
-              }`}
-            >
-              <FolderOpen className="w-2 h-2 inline mr-0.5" />
-              All
-            </button>
-            {uniqueProjects.map(([projectId, count]) => (
+        {/* Filters Section */}
+        <div className="px-4 pb-3 space-y-2.5">
+          {/* Status Filter */}
+          <div className="flex gap-1.5">
+            {(['all', 'active', 'paused'] as const).map((status) => (
               <button
-                key={projectId}
-                onClick={() => setFilterProject(filterProject === projectId ? 'all' : projectId)}
-                className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-all max-w-[120px] truncate ${
-                  filterProject === projectId
-                    ? 'bg-purple-600 text-white'
-                    : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                key={status}
+                onClick={() => setFilterStatus(status)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                  filterStatus === status
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'
                 }`}
-                title={projectId}
               >
-                <GitBranch className="w-2 h-2 inline mr-0.5" />
-                {projectId}
-                <span className="ml-0.5 text-[8px] opacity-70">{count}</span>
+                {status.charAt(0).toUpperCase() + status.slice(1)}
+                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-zinc-900/50 text-[10px]">
+                  {status === 'all'
+                    ? sessions.length
+                    : sessions.filter(s => (s as any).status === status).length}
+                </span>
               </button>
             ))}
           </div>
-        )}
+
+          {/* Search Input */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+            <input
+              type="text"
+              placeholder="Search by name or ID..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+            />
+          </div>
+
+          {/* Project Filter - Scrollable Row */}
+          {uniqueProjects.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+              <button
+                onClick={() => setFilterProject('all')}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-all flex-shrink-0 ${
+                  filterProject === 'all'
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                }`}
+              >
+                <FolderOpen className="w-3 h-3 inline mr-1" />
+                All
+              </button>
+              {uniqueProjects.map(([projectId, count]) => (
+                <button
+                  key={projectId}
+                  onClick={() => setFilterProject(filterProject === projectId ? 'all' : projectId)}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-all flex-shrink-0 max-w-[140px] truncate ${
+                    filterProject === projectId
+                      ? 'bg-purple-600 text-white'
+                      : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                  }`}
+                  title={projectId}
+                >
+                  <GitBranch className="w-3 h-3 inline mr-1" />
+                  {projectId}
+                  <span className="ml-1 text-[10px] opacity-70">({count})</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Error State */}
         {error && (
-          <div className="p-2 bg-red-900/20 border border-red-800 rounded text-red-300 text-[10px]">
+          <div className="mx-4 mb-3 p-3 bg-red-900/20 border border-red-800 rounded-lg text-red-300 text-xs">
             {error}
           </div>
         )}
 
-        {/* Sessions Grid */}
+        {/* Sessions List */}
         {!error && (
-          <div className="flex-1 overflow-y-auto space-y-1">
+          <div className="flex-1 overflow-y-auto px-4 pb-3 space-y-2">
             {filteredSessions.length === 0 ? (
-              <div className="text-center py-6 text-zinc-500 text-[10px]">
+              <div className="text-center py-8 text-zinc-500 text-sm">
                 {searchTerm || filterProject !== 'all'
                   ? 'No matching sessions'
                   : `No ${filterStatus !== 'all' && filterStatus} sessions`}
@@ -387,42 +391,45 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                       setClickedId(sessionId);
                       onSessionClick?.(sessionId, session.project_id);
                     }}
-                    className={`p-1.5 rounded border transition-all cursor-pointer ${getSessionStatusColor(status)} ${
-                      isCurrent || clickedId === sessionId ? 'ring-2 ring-blue-500 bg-blue-950/20' : ''
-                    } ${isMonitored ? 'ring-1 ring-green-500' : ''}`}
+                    className={`p-3 rounded-lg border transition-all cursor-pointer ${getSessionStatusColor(status)} ${
+                      isCurrent || clickedId === sessionId ? 'ring-2 ring-blue-500 bg-blue-950/30' : ''
+                    } ${isMonitored ? 'ring-1 ring-green-500/50' : ''} hover:bg-zinc-800/50`}
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                    {/* Top Row: Name + Actions */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
                         {getSessionStatusIcon(status)}
                         <div className="flex-1 min-w-0">
-                          <div className="text-[11px] font-medium text-zinc-100 truncate leading-tight flex items-center gap-1">
+                          <div className="text-sm font-medium text-zinc-100 truncate flex items-center gap-2">
                             <span className="truncate">{session.name || 'Unnamed Session'}</span>
                             {activityTier === 'live' && (
                               <span
-                                className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse flex-shrink-0"
+                                className="w-2 h-2 rounded-full bg-green-400 animate-pulse flex-shrink-0"
                                 title="Activity in the last 5 minutes"
                               />
                             )}
                             {activityTier === 'recent' && (
                               <span
-                                className="w-1.5 h-1.5 rounded-full bg-yellow-500/70 flex-shrink-0"
+                                className="w-2 h-2 rounded-full bg-yellow-500/70 flex-shrink-0"
                                 title="Activity in the last hour"
                               />
                             )}
                           </div>
-                          <div className="text-[9px] text-zinc-500 font-mono leading-tight">
+                          <div className="text-xs text-zinc-500 font-mono mt-0.5">
                             {session.display_id}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-0.5 flex-shrink-0">
+                      
+                      {/* Action Buttons */}
+                      <div className="flex items-center gap-1 flex-shrink-0">
                         {isCurrent && (
-                          <span className="px-1 py-0.5 bg-amber-900/40 text-amber-300 text-[8px] rounded-full">
+                          <span className="px-2 py-1 bg-amber-900/40 text-amber-300 text-[10px] rounded-full font-medium">
                             Selected
                           </span>
                         )}
                         {isAssigned && (
-                          <span className="px-1 py-0.5 bg-cyan-900/40 text-cyan-300 text-[8px] rounded-full">
+                          <span className="px-2 py-1 bg-cyan-900/40 text-cyan-300 text-[10px] rounded-full font-medium">
                             In View
                           </span>
                         )}
@@ -432,34 +439,35 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                               e.stopPropagation();
                               onAssignSession(sessionId, session.project_id, session.name);
                             }}
-                            className="p-0.5 rounded bg-zinc-800 text-zinc-400 hover:bg-blue-900/50 hover:text-blue-300 transition-all"
-                            title="Assign this session to a playground View"
+                            className="p-1.5 rounded-md bg-zinc-800 text-zinc-400 hover:bg-blue-900/50 hover:text-blue-300 transition-all"
+                            title="Assign to View"
                           >
-                            <Link2 className="w-2.5 h-2.5" />
+                            <Link2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button
                           onClick={(e) => { e.stopPropagation(); toggleMonitor(sessionId); }}
-                          className={`p-0.5 rounded transition-all ${
+                          className={`p-1.5 rounded-md transition-all ${
                             isMonitored
                               ? 'bg-green-900/40 text-green-400 hover:bg-green-900/60'
                               : 'bg-zinc-800 text-zinc-500 hover:bg-zinc-700 hover:text-zinc-300'
                           }`}
                           title={isMonitored ? 'Stop monitoring' : 'Start monitoring'}
                         >
-                          {isMonitored ? <Eye className="w-2.5 h-2.5" /> : <EyeOff className="w-2.5 h-2.5" />}
+                          {isMonitored ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                         </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between mt-0.5">
-                      {session.project_id && (
-                        <div className="flex items-center gap-1 text-[9px] text-zinc-500 truncate">
-                          <GitBranch className="w-2 h-2 flex-shrink-0" />
+                    {/* Bottom Row: Project + Time */}
+                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-zinc-800/50">
+                      {session.project_id ? (
+                        <div className="flex items-center gap-1.5 text-xs text-zinc-500 truncate">
+                          <GitBranch className="w-3 h-3 flex-shrink-0" />
                           <span className="truncate">{session.project_id}</span>
                         </div>
-                      )}
-                      <span className="text-[8px] text-zinc-600 ml-auto">
+                      ) : <div />}
+                      <span className="text-[11px] text-zinc-600">
                         {getTimeAgo((session as any).updated_at || (session as any).created_at || '')}
                       </span>
                     </div>
@@ -470,23 +478,23 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
           </div>
         )}
 
-        {/* Summary */}
+        {/* Summary Stats */}
         {!error && sessions.length > 0 && (
-          <div className="mt-2 pt-1.5 border-t border-zinc-800">
-            <div className="flex gap-1 text-center text-[9px]">
-              <div className="flex-1 p-1 bg-zinc-900/50 rounded">
-                <div className="text-zinc-500">Total</div>
-                <div className="font-semibold text-zinc-100">{sessions.length}</div>
+          <div className="px-4 py-3 border-t border-zinc-800">
+            <div className="flex gap-2">
+              <div className="flex-1 p-2.5 bg-zinc-900/50 rounded-lg text-center">
+                <div className="text-[10px] text-zinc-500 uppercase tracking-wide">Total</div>
+                <div className="text-lg font-bold text-zinc-100">{sessions.length}</div>
               </div>
-              <div className="flex-1 p-1 bg-green-900/20 rounded">
-                <div className="text-green-400">Active</div>
-                <div className="font-semibold text-green-300">
+              <div className="flex-1 p-2.5 bg-green-900/20 rounded-lg text-center">
+                <div className="text-[10px] text-green-400 uppercase tracking-wide">Active</div>
+                <div className="text-lg font-bold text-green-300">
                   {sessions.filter(s => (s as any).status === 'active').length}
                 </div>
               </div>
-              <div className="flex-1 p-1 bg-purple-900/20 rounded">
-                <div className="text-purple-400">Monitored</div>
-                <div className="font-semibold text-purple-300">{monitoredSessions.size}</div>
+              <div className="flex-1 p-2.5 bg-purple-900/20 rounded-lg text-center">
+                <div className="text-[10px] text-purple-400 uppercase tracking-wide">Watching</div>
+                <div className="text-lg font-bold text-purple-300">{monitoredSessions.size}</div>
               </div>
             </div>
           </div>
@@ -496,17 +504,17 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
       {/* Bottom: Activity Feed */}
       <div className="flex-1 flex flex-col min-h-0">
         {/* Header */}
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
-            <Bell className="w-3 h-3 text-purple-400" />
+        <div className="flex items-center justify-between px-4 py-3">
+          <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+            <Bell className="w-4 h-4 text-purple-400" />
             Activity
           </h3>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {currentSessionId && (
-              <div className="flex gap-0.5 bg-zinc-800 rounded p-0.5">
+              <div className="flex gap-1 bg-zinc-800 rounded-lg p-0.5">
                 <button
                   onClick={() => { setActivityScope('all'); loadActivityFeed(); }}
-                  className={`px-1.5 py-0.5 text-[9px] rounded transition-all ${
+                  className={`px-2.5 py-1 text-[11px] rounded-md transition-all ${
                     activityScope === 'all' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -514,7 +522,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                 </button>
                 <button
                   onClick={() => { setActivityScope('selected'); loadActivityFeed(); }}
-                  className={`px-1.5 py-0.5 text-[9px] rounded transition-all ${
+                  className={`px-2.5 py-1 text-[11px] rounded-md transition-all ${
                     activityScope === 'selected' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
@@ -522,60 +530,55 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                 </button>
               </div>
             )}
-            {monitoredSessions.size > 0 && (
-              <span className="px-1.5 py-0.5 bg-purple-900/30 text-purple-300 text-[8px] rounded-full">
-                {monitoredSessions.size} monitored
-              </span>
-            )}
             <button
               onClick={loadActivityFeed}
               disabled={loadingActivity || (activityScope === 'selected' ? !currentSessionId : monitoredSessions.size === 0)}
-              className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 rounded text-[10px] text-zinc-300 transition-colors"
+              className="p-1.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 rounded-lg text-zinc-300 transition-colors"
             >
-              <RefreshCw className={`w-3 h-3 ${loadingActivity ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingActivity ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
 
         {/* Activity Feed Content */}
         {monitoredSessions.size === 0 && !(activityScope === 'selected' && currentSessionId) ? (
-          <div className="flex-1 flex items-center justify-center min-h-0">
+          <div className="flex-1 flex items-center justify-center min-h-0 px-4">
             <div className="text-center text-zinc-500">
-              <BellOff className="w-6 h-6 mx-auto mb-1.5 opacity-50" />
-              <p className="text-[10px]">{currentSessionId ? 'No activity for this session' : 'No sessions monitored'}</p>
-              <p className="text-[9px] mt-0.5 text-zinc-600">Click eye icon to monitor</p>
+              <BellOff className="w-8 h-8 mx-auto mb-2 opacity-50" />
+              <p className="text-sm">{currentSessionId ? 'No activity for this session' : 'No sessions monitored'}</p>
+              <p className="text-xs mt-1 text-zinc-600">Click the eye icon to start monitoring</p>
             </div>
           </div>
         ) : loadingActivity ? (
-          <div className="flex items-center justify-center py-4 text-zinc-400 text-[10px]">
-            <Loader className="w-3 h-3 animate-spin mr-1.5" />
-            Loading...
+          <div className="flex items-center justify-center py-8 text-zinc-400 text-sm">
+            <Loader className="w-4 h-4 animate-spin mr-2" />
+            Loading activity...
           </div>
         ) : (
-          <div className="flex-1 overflow-y-auto space-y-1 min-h-0">
+          <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-2">
             {activityFeed.length === 0 ? (
-              <div className="text-center py-6 text-zinc-500 text-[10px]">
-                No activity
+              <div className="text-center py-8 text-zinc-500 text-sm">
+                No activity yet
               </div>
             ) : (
               activityFeed.map((event) => (
                 <div
                   key={event.id}
-                  className={`p-1.5 rounded border ${getActivityColor(event.type)} hover:bg-zinc-900/30 transition-all cursor-pointer`}
+                  className={`p-3 rounded-lg border ${getActivityColor(event.type)} hover:bg-zinc-900/30 transition-all cursor-pointer`}
                 >
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="flex items-start gap-1.5 flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 flex-1 min-w-0">
                       {getActivityIcon(event.type)}
                       <div className="flex-1 min-w-0">
-                        <div className="text-[11px] font-medium text-zinc-100 truncate leading-tight">
+                        <div className="text-sm font-medium text-zinc-100 truncate">
                           {event.title}
                         </div>
-                        <div className="text-[9px] text-zinc-500 truncate leading-tight">
+                        <div className="text-xs text-zinc-500 truncate mt-0.5">
                           {event.sessionName}
                         </div>
                       </div>
                     </div>
-                    <span className={`px-1 py-0.5 text-[8px] rounded-full flex-shrink-0 ${
+                    <span className={`px-2 py-1 text-[10px] rounded-full font-medium flex-shrink-0 ${
                       event.type === 'checkpoint' ? 'bg-blue-900/40 text-blue-300' :
                       event.type === 'event' ? 'bg-purple-900/40 text-purple-300' :
                       'bg-cyan-900/40 text-cyan-300'
@@ -585,21 +588,21 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                   </div>
 
                   {event.description && (
-                    <p className="text-[10px] text-zinc-400 mt-1 truncate">{event.description}</p>
+                    <p className="text-xs text-zinc-400 mt-2 truncate">{event.description}</p>
                   )}
 
-                  <div className="flex items-center justify-between mt-0.5">
-                    <div className="flex items-center gap-2 text-[9px] text-zinc-600">
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-zinc-800/50">
+                    <div className="flex items-center gap-3 text-xs text-zinc-600">
                       {event.type === 'checkpoint' && event.metadata && (
                         <>
                           {event.metadata.learned_memories > 0 && (
-                            <span className="flex items-center gap-0.5">
-                              <Database className="w-2 h-2" />
+                            <span className="flex items-center gap-1">
+                              <Database className="w-3 h-3" />
                               {event.metadata.learned_memories}
                             </span>
                           )}
                           {event.metadata.decisions > 0 && (
-                            <span>{event.metadata.decisions} dec</span>
+                            <span>{event.metadata.decisions} decisions</span>
                           )}
                         </>
                       )}
@@ -607,17 +610,17 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                         <span>{event.metadata.files.length} files</span>
                       )}
                     </div>
-                    <span className="text-[9px] text-zinc-600">{getTimeAgo(event.timestamp)}</span>
+                    <span className="text-[11px] text-zinc-600">{getTimeAgo(event.timestamp)}</span>
                   </div>
 
                   {event.type === 'event' && event.metadata?.files && event.metadata.files.length > 0 && (
-                    <div className="mt-1 pt-1 border-t border-zinc-800">
-                      <div className="text-[9px] text-zinc-500 space-y-0.5">
+                    <div className="mt-2 pt-2 border-t border-zinc-800/50">
+                      <div className="text-xs text-zinc-500 space-y-1">
                         {event.metadata.files.slice(0, 2).map((file: string, idx: number) => (
                           <div key={idx} className="font-mono truncate">{file}</div>
                         ))}
                         {event.metadata.files.length > 2 && (
-                          <div className="text-zinc-600">+{event.metadata.files.length - 2} more</div>
+                          <div className="text-zinc-600">+{event.metadata.files.length - 2} more files</div>
                         )}
                       </div>
                     </div>
@@ -630,23 +633,23 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
 
         {/* Activity Stats Footer */}
         {monitoredSessions.size > 0 && activityFeed.length > 0 && (
-          <div className="mt-1.5 pt-1.5 border-t border-zinc-800">
-            <div className="flex gap-1 text-center text-[9px]">
-              <div className="flex-1 p-1 bg-blue-900/20 rounded">
-                <div className="text-blue-400">Check</div>
-                <div className="font-semibold text-blue-300">
+          <div className="px-4 py-3 border-t border-zinc-800">
+            <div className="flex gap-2">
+              <div className="flex-1 p-2 bg-blue-900/20 rounded-lg text-center">
+                <div className="text-[10px] text-blue-400 uppercase tracking-wide">Checks</div>
+                <div className="text-base font-bold text-blue-300">
                   {activityFeed.filter(e => e.type === 'checkpoint').length}
                 </div>
               </div>
-              <div className="flex-1 p-1 bg-purple-900/20 rounded">
-                <div className="text-purple-400">Events</div>
-                <div className="font-semibold text-purple-300">
+              <div className="flex-1 p-2 bg-purple-900/20 rounded-lg text-center">
+                <div className="text-[10px] text-purple-400 uppercase tracking-wide">Events</div>
+                <div className="text-base font-bold text-purple-300">
                   {activityFeed.filter(e => e.type === 'event').length}
                 </div>
               </div>
-              <div className="flex-1 p-1 bg-cyan-900/20 rounded">
-                <div className="text-cyan-400">Docs</div>
-                <div className="font-semibold text-cyan-300">
+              <div className="flex-1 p-2 bg-cyan-900/20 rounded-lg text-center">
+                <div className="text-[10px] text-cyan-400 uppercase tracking-wide">Docs</div>
+                <div className="text-base font-bold text-cyan-300">
                   {activityFeed.filter(e => e.type === 'document').length}
                 </div>
               </div>
