@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Activity, GitBranch, Loader, RefreshCw, Bell, BellOff, FileText, Bookmark, Database, Eye, EyeOff, Link2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Activity, GitBranch, Loader, RefreshCw, Bell, BellOff, FileText, Bookmark, Database, Eye, EyeOff, Link2, Search, FolderOpen } from 'lucide-react';
 import { taqwinDataService, SessionListItem } from '../../services/data/TaqwinDataService';
 import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 import { ViewManager } from '../viewer/ViewManager';
@@ -33,6 +33,8 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'paused'>('active');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterProject, setFilterProject] = useState<string>('all');
 
   // Sessions already referenced by a saved playground View (canonical UUID or display id)
   const assignedSessionIds = useRef<Set<string>>(new Set());
@@ -205,11 +207,29 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
 
   // Most-recently-active first: TAQWIN bumps sessions.updated_at on every tool/MCP call,
   // so this surfaces sessions with fresh activity (e.g. one that just ran an MCP command).
+  const uniqueProjects = useMemo(() => {
+    const projectMap = new Map<string, number>();
+    sessions.forEach(s => {
+      if (s.project_id) {
+        projectMap.set(s.project_id, (projectMap.get(s.project_id) || 0) + 1);
+      }
+    });
+    return Array.from(projectMap.entries()).sort((a, b) => b[1] - a[1]);
+  }, [sessions]);
+
   const filteredSessions = sessions.filter(session => {
     const status = (session as any).status || 'active';
-    if (filterStatus === 'all') return true;
-    return status === filterStatus;
-  }).filter(Boolean).sort((a, b) => {
+    if (filterStatus !== 'all' && status !== filterStatus) return false;
+    if (filterProject !== 'all' && session.project_id !== filterProject) return false;
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase();
+      const name = (session.name || '').toLowerCase();
+      const displayId = (session.display_id || '').toLowerCase();
+      const sessionId = (session.session_id || session.id || '').toLowerCase();
+      if (!name.includes(term) && !displayId.includes(term) && !sessionId.includes(term)) return false;
+    }
+    return true;
+  }).sort((a, b) => {
     const ta = new Date((a as any).updated_at || a.created_at || 0).getTime() || 0;
     const tb = new Date((b as any).updated_at || b.created_at || 0).getTime() || 0;
     return tb - ta;
@@ -287,6 +307,51 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
           ))}
         </div>
 
+        {/* Search Input */}
+        <div className="relative mb-2">
+          <Search className="absolute left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-500" />
+          <input
+            type="text"
+            placeholder="Search sessions..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-6 pr-2 py-1 bg-zinc-800 border border-zinc-700 rounded text-[10px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+          />
+        </div>
+
+        {/* Project Filter */}
+        {uniqueProjects.length > 0 && (
+          <div className="flex gap-1 mb-2 flex-wrap">
+            <button
+              onClick={() => setFilterProject('all')}
+              className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-all ${
+                filterProject === 'all'
+                  ? 'bg-purple-600 text-white'
+                  : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+              }`}
+            >
+              <FolderOpen className="w-2 h-2 inline mr-0.5" />
+              All
+            </button>
+            {uniqueProjects.map(([projectId, count]) => (
+              <button
+                key={projectId}
+                onClick={() => setFilterProject(filterProject === projectId ? 'all' : projectId)}
+                className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-all max-w-[120px] truncate ${
+                  filterProject === projectId
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                }`}
+                title={projectId}
+              >
+                <GitBranch className="w-2 h-2 inline mr-0.5" />
+                {projectId}
+                <span className="ml-0.5 text-[8px] opacity-70">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Error State */}
         {error && (
           <div className="p-2 bg-red-900/20 border border-red-800 rounded text-red-300 text-[10px]">
@@ -299,7 +364,9 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
           <div className="flex-1 overflow-y-auto space-y-1">
             {filteredSessions.length === 0 ? (
               <div className="text-center py-6 text-zinc-500 text-[10px]">
-                No {filterStatus !== 'all' && filterStatus} sessions
+                {searchTerm || filterProject !== 'all'
+                  ? 'No matching sessions'
+                  : `No ${filterStatus !== 'all' && filterStatus} sessions`}
               </div>
             ) : (
               filteredSessions.map((session) => {
