@@ -3,6 +3,7 @@ import { X, FileText, Calendar, Tag, ExternalLink, Copy, ChevronDown, ChevronUp,
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Document } from './DocumentList';
+import { formatDateTime } from '../../../utils/datetime';
 
 interface DocumentViewerProps {
   document: Document;
@@ -40,21 +41,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     }
   };
 
-  const formatDate = (dateStr: string) => {
-    try {
-      return new Date(dateStr).toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-      });
-    } catch {
-      return dateStr;
-    }
-  };
+  // formatDateTime imported from utils/datetime.ts
 
   return (
     <div className="fixed inset-y-0 right-0 w-1/2 bg-zinc-900 border-l border-zinc-800 flex flex-col shadow-2xl z-40">
@@ -140,7 +127,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 Created
               </div>
               <div className="text-zinc-300 text-xs">
-                {formatDate(document.created_at)}
+                {formatDateTime(document.created_at)}
               </div>
             </div>
             <div>
@@ -149,7 +136,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 Updated
               </div>
               <div className="text-zinc-300 text-xs">
-                {formatDate(document.updated_at)}
+                {formatDateTime(document.updated_at)}
               </div>
             </div>
           </div>

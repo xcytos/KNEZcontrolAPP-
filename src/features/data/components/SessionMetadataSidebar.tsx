@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { SessionData, SessionStats } from '../types/SessionFullViewTypes';
+import { formatDateOnly } from '../../../utils/datetime';
 
 interface SessionMetadataSidebarProps {
   session: SessionData | null;
@@ -102,18 +103,7 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
     }
   };
 
-  const formatDate = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr);
-      return date.toLocaleDateString('en-IN', {
-        month: 'short',
-        day: 'numeric',
-        timeZone: 'Asia/Kolkata',
-      });
-    } catch {
-      return dateStr;
-    }
-  };
+  // formatDateOnly imported from utils/datetime.ts
 
   return (
     <div className="w-80 border-r border-zinc-800 bg-zinc-900 flex flex-col overflow-hidden transition-all duration-200">
@@ -204,7 +194,7 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
           </span>
           <div className="text-[10px] text-zinc-500 flex items-center gap-1">
             <Calendar className="w-3 h-3" />
-            {formatDate(session.created_at)}
+            {formatDateOnly(session.created_at)}
           </div>
         </div>
         {session.project_name && (

@@ -3,6 +3,7 @@ import { Database, RefreshCw, AlertCircle, FileText, FolderOpen } from 'lucide-r
 import { sqliteService } from '../../services/data/DatabaseService';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { open } from '@tauri-apps/plugin-dialog';
+import { formatDateTime } from '../../utils/datetime';
 
 type TaqwinTable = 'sessions' | 'memories' | 'checkpoints';
 
@@ -134,7 +135,7 @@ export const SqliteDataView: React.FC = () => {
               Type: {record.session_type} • Status: {record.status}
             </div>
             <div className="text-xs text-zinc-500">
-              {new Date(record.created_at).toLocaleString()}
+              {formatDateTime(record.created_at)}
             </div>
             {record.tags && (
               <div className="flex gap-1 flex-wrap mt-1">
@@ -173,7 +174,7 @@ export const SqliteDataView: React.FC = () => {
               {findings.length} findings
             </div>
             <div className="text-xs text-zinc-500">
-              {new Date(record.created_at).toLocaleString()}
+              {formatDateTime(record.created_at)}
             </div>
           </div>
         );

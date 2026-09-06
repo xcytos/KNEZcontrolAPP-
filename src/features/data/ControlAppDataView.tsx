@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { db } from '../../services/session/SessionDatabase';
 import { Table, FileText, MessageSquare, AlertCircle, RefreshCw } from 'lucide-react';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
+import { formatDateTime } from '../../utils/datetime';
 
 type Table = 'sessions' | 'messages' | 'assistantMessages' | 'outgoingQueue';
 
@@ -106,7 +107,7 @@ export const ControlAppDataView: React.FC = () => {
           <div className="space-y-1">
             <div className="font-medium text-zinc-200">{record.name || record.id}</div>
             <div className="text-xs text-zinc-400">
-              Created: {new Date(record.createdAt).toLocaleString()}
+              Created: {formatDateTime(record.createdAt)}
             </div>
             {record.tags && record.tags.length > 0 && (
               <div className="flex gap-1 flex-wrap mt-1">
@@ -125,7 +126,7 @@ export const ControlAppDataView: React.FC = () => {
             <div className="text-sm text-zinc-300 line-clamp-2">{record.text}</div>
             <div className="text-xs text-zinc-400 flex gap-3">
               <span>From: {record.from}</span>
-              <span>{new Date(record.createdAt).toLocaleString()}</span>
+              <span>{formatDateTime(record.createdAt)}</span>
             </div>
           </div>
         );
@@ -136,7 +137,7 @@ export const ControlAppDataView: React.FC = () => {
               {record.blocks?.length || 0} blocks • State: {record.state}
             </div>
             <div className="text-xs text-zinc-500">
-              {new Date(record.createdAt).toLocaleString()}
+              {formatDateTime(record.createdAt)}
             </div>
           </div>
         );

@@ -37,6 +37,7 @@ import { DocumentDetailPanel } from './components/DocumentDetailPanel';
 import { ensurePostgresConnection } from '../../services/data/PostgresConnectionManager';
 import { RelationshipGraph } from './components/RelationshipGraph';
 import { useToast } from '../../components/ui/Toast';
+import { formatDateTime } from '../../utils/datetime';
 
 type ViewLevel = 'projects' | 'sessions' | 'session-detail';
 
@@ -367,14 +368,7 @@ export const TaqwinHierarchicalView: React.FC<{
     }));
   };
 
-  const formatDate = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr);
-      return date.toLocaleString();
-    } catch {
-      return dateStr;
-    }
-  };
+  // formatDateTime imported from utils/datetime.ts
 
   const navigateBack = () => {
     setLoading(false); // Clear any stuck loading state
@@ -841,7 +835,7 @@ export const TaqwinHierarchicalView: React.FC<{
                             </div>
                           )}
                           <div className="text-xs mt-1 text-zinc-500">
-                            {formatDate(session.created_at)}
+                            {formatDateTime(session.created_at)}
                           </div>
                         </button>
                       );
@@ -1311,7 +1305,7 @@ export const TaqwinHierarchicalView: React.FC<{
                               <div key={`checkpoint-${idx}`} className="bg-zinc-900/50 p-2 rounded text-xs">
                                 <div className="font-medium text-blue-300">{(cp as any).title}</div>
                                 <div className="text-zinc-400 mt-1">
-                                  {formatDate((cp as any).created_at)}
+                                  {formatDateTime((cp as any).created_at)}
                                 </div>
                               </div>
                             ))}
@@ -1345,7 +1339,7 @@ export const TaqwinHierarchicalView: React.FC<{
                                   {(evt as any).event_type || 'Event'}
                                 </div>
                                 <div className="text-zinc-400 mt-1">
-                                  {formatDate((evt as any).created_at || (evt as any).timestamp)}
+                                  {formatDateTime((evt as any).created_at || (evt as any).timestamp)}
                                 </div>
                               </div>
                             ))}
@@ -1379,7 +1373,7 @@ export const TaqwinHierarchicalView: React.FC<{
                                   {(dec as any).decision || (dec as any).title || 'Decision'}
                                 </div>
                                 <div className="text-zinc-400 mt-1">
-                                  {formatDate((dec as any).created_at || (dec as any).timestamp)}
+                                  {formatDateTime((dec as any).created_at || (dec as any).timestamp)}
                                 </div>
                               </div>
                             ))}

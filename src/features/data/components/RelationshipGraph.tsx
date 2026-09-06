@@ -17,6 +17,7 @@ import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
 import { SessionNode } from './nodes/SessionNode';
 import { SessionDocumentsNode } from './nodes/SessionDocumentsNode';
+import { formatDateOnly } from '../../../utils/datetime';
 
 interface RelationshipGraphProps {
   projects: Project[];
@@ -697,7 +698,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                     <span className="text-zinc-200">{selectedNode.data.documentCount}</span>
                   </div>
                   <div className="text-xs text-zinc-500 mt-2">
-                    {new Date(selectedNode.data.session.created_at).toLocaleDateString()}
+                    {formatDateOnly(selectedNode.data.session.created_at)}
                   </div>
                 </>
               )}
@@ -744,7 +745,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                 <span className="text-zinc-200 font-mono">{selectedDoc.sessionId.slice(0, 12)}…</span>
               </div>
               <div className="text-xs text-zinc-500 mt-2">
-                Created: {new Date(selectedDoc.doc.created_at).toLocaleDateString()}
+                Created: {formatDateOnly(selectedDoc.doc.created_at)}
               </div>
             </div>
 

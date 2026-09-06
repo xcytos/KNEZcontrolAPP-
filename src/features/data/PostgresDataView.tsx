@@ -3,6 +3,7 @@ import { Server, FileText, Search, RefreshCw, AlertCircle, CheckCircle, XCircle,
 import { postgresService, OrmDocument } from '../../services/data/DatabaseService';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { ensurePostgresConnection } from '../../services/data/PostgresConnectionManager';
+import { formatDateTime } from '../../utils/datetime';
 
 interface HealthStatus {
   connected: boolean;
@@ -295,7 +296,7 @@ export const PostgresDataView: React.FC = () => {
                     {doc.session_id && (
                       <div className="font-mono">Session: {doc.session_id.slice(0, 8)}...</div>
                     )}
-                    <div>Created: {doc.created_at ? new Date(doc.created_at).toLocaleString() : 'N/A'}</div>
+                    <div>Created: {doc.created_at ? formatDateTime(doc.created_at) : 'N/A'}</div>
                   </div>
 
                   {doc.tags && doc.tags.length > 0 && (

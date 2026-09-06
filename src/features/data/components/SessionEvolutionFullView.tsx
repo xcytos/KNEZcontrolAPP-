@@ -7,6 +7,7 @@ import { SessionEvolutionChart } from './SessionEvolutionChart';
 import { RelationshipGraph } from './RelationshipGraph';
 import { Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '../../../components/ui/Toast';
+import { formatDateOnly } from '../../../utils/datetime';
 
 export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   sessionId,
@@ -397,19 +398,7 @@ function generateMarkdownExport(data: SessionFullData): string {
   markdown += `**Session Name**: ${session.name}  \n`;
   markdown += `**Status**: ${session.status.charAt(0).toUpperCase() + session.status.slice(1)}  \n`;
   
-  const formatDate = (dateStr: string) => {
-    try {
-      return new Date(dateStr).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
-    } catch {
-      return dateStr;
-    }
-  };
-
-  markdown += `**Period**: ${formatDate(session.created_at)} - ${formatDate(session.updated_at)}\n\n`;
+  markdown += `**Period**: ${formatDateOnly(session.created_at)} - ${formatDateOnly(session.updated_at)}\n\n`;
 
   // Session Metrics
   markdown += `## Session Metrics\n\n`;
@@ -435,7 +424,7 @@ function generateMarkdownExport(data: SessionFullData): string {
   };
 
   timeline.forEach((event) => {
-    const timestamp = formatDate(event.timestamp);
+    const timestamp = formatDateOnly(event.timestamp);
 
     if (event.type === 'checkpoint') {
       markdown += `### ${timestamp} - Checkpoint: ${event.data.checkpoint_id}\n`;

@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { getMemoryEventSourcingService } from '../../services/memory/storage/MemoryEventSourcingService';
 import { MemoryState } from '../../services/memory/storage/MemoryEventSourcingService';
+import { formatDateTime } from '../../utils/datetime';
 import { MemoryGraphVisualization } from './MemoryGraphVisualization';
 
 export const EventSourcedMemoryView: React.FC = () => {
@@ -558,11 +559,11 @@ const MemoryDetailModal: React.FC<{
           </div>
           <div>
             <label className="text-xs text-zinc-500 uppercase">Created</label>
-            <p className="text-zinc-300">{new Date(memory.createdAt).toLocaleString()}</p>
+            <p className="text-zinc-300">{formatDateTime(memory.createdAt)}</p>
           </div>
           <div>
             <label className="text-xs text-zinc-500 uppercase">Updated</label>
-            <p className="text-zinc-300">{new Date(memory.updatedAt).toLocaleString()}</p>
+            <p className="text-zinc-300">{formatDateTime(memory.updatedAt)}</p>
           </div>
           <div>
             <label className="text-xs text-zinc-500 uppercase">Version</label>
@@ -579,7 +580,7 @@ const MemoryDetailModal: React.FC<{
                     <span className="text-zinc-400">{event.eventType}</span>
                     <span className="text-zinc-600 font-mono">{event.sequence}</span>
                   </div>
-                  <div className="text-zinc-500 mt-1">{new Date(event.timestamp).toLocaleString()}</div>
+                  <div className="text-zinc-500 mt-1">{formatDateTime(event.timestamp)}</div>
                   <pre className="text-[10px] text-zinc-600 mt-1 overflow-x-auto">
                     {JSON.stringify(event.eventData, null, 2)}
                   </pre>

@@ -16,6 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { formatDateTime } from '../../utils/datetime';
 
 interface GitCommit {
   hash: string;
@@ -95,14 +96,7 @@ export const GitStatisticsView: React.FC = () => {
     }
   };
 
-  const formatDate = (dateStr: string) => {
-    try {
-      const date = new Date(dateStr);
-      return date.toLocaleString();
-    } catch {
-      return dateStr;
-    }
-  };
+  // formatDateTime imported from utils/datetime.ts
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -233,7 +227,7 @@ export const GitStatisticsView: React.FC = () => {
                         </div>
                         <div className="flex items-center gap-1">
                           <Calendar className="w-3 h-3" />
-                          <span>{formatDate(commit.date)}</span>
+                          <span>{formatDateTime(commit.date)}</span>
                         </div>
                       </div>
                     </div>

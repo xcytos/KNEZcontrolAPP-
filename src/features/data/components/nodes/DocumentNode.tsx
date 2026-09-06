@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Handle, Position, NodeProps } from 'reactflow';
 import { FileText, FileCode, FileJson, File } from 'lucide-react';
+import { formatDateOnly } from '../../../../utils/datetime';
 
 const getDocIcon = (docType: string) => {
   switch (docType) {
@@ -39,10 +40,7 @@ export const DocumentNode = memo(({ data }: NodeProps) => {
         </div>
 
         <div className="text-[9px] text-pink-300/70 mt-1">
-          {new Date(data.document.created_at).toLocaleDateString('en-US', { 
-            month: 'short', 
-            day: 'numeric'
-          })}
+          {formatDateOnly(data.document.created_at)}
         </div>
       </div>
     </div>

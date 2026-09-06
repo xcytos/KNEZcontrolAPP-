@@ -15,6 +15,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getUnifiedMemoryAPI } from '../../services/memory/shared/UnifiedMemoryAPI';
 import { UnifiedMemory, UnifiedSession } from '../../services/memory/shared/UnifiedMemoryDatabase';
+import { formatDateOnly, formatDateTime } from '../../utils/datetime';
 
 interface MemoryFilters {
   type: string;
@@ -414,7 +415,7 @@ export const MemoryDashboard: React.FC = () => {
                         <div className="flex items-center gap-4 text-xs text-gray-500">
                           <span>{memory.domain}</span>
                           <span>{memory.system_origin}</span>
-                          <span>{new Date(memory.created_at).toLocaleDateString()}</span>
+                          <span>{formatDateOnly(new Date(memory.created_at))}</span>
                         </div>
                         
                         {memory.tags && memory.tags.length > 0 && (
@@ -487,13 +488,13 @@ export const MemoryDashboard: React.FC = () => {
                   <div>
                     <span className="font-medium text-gray-900">Created:</span>
                     <span className="ml-2 text-gray-600">
-                      {new Date(selectedMemory.created_at).toLocaleString()}
+                      {formatDateTime(new Date(selectedMemory.created_at))}
                     </span>
                   </div>
                   <div>
                     <span className="font-medium text-gray-900">Updated:</span>
                     <span className="ml-2 text-gray-600">
-                      {new Date(selectedMemory.updated_at).toLocaleString()}
+                      {formatDateTime(new Date(selectedMemory.updated_at))}
                     </span>
                   </div>
                 </div>
