@@ -1,7 +1,8 @@
-import React, { useCallback } from 'react';
-import { LayoutDashboard, Activity } from 'lucide-react';
+import React, { useCallback, useState, useEffect } from 'react';
+import { LayoutDashboard, Activity, Network } from 'lucide-react';
 import { TaqwinHierarchicalView } from '../../data/TaqwinHierarchicalView';
 import { ActiveSessionsPanel } from '../../dashboard/ActiveSessionsPanel';
+import { RelationshipGraph } from '../../data/components/RelationshipGraph';
 import { useFullViewer } from '../FullViewerContext';
 import type { DashboardSubTab, SessionContext } from '../types';
 
@@ -23,9 +24,33 @@ export const DashboardLens: React.FC = () => {
     else setViewLevel('projects');
   }, [setSessionContext, setSelectedSessionId, setSelectedProjectId, setViewLevel]);
 
+  // Graph data state
+  const [graphProjects, setGraphProjects] = useState<any[]>([]);
+  const [graphSessions, setGraphSessions] = useState<any[]>([]);
+  const [graphDocuments, setGraphDocuments] = useState<any[]>([]);
+  const [graphLoading, setGraphLoading] = useState(false);
+
+  useEffect(() => {
+    if (navigation.activeSubTab === 'graph') {
+      setGraphLoading(true);
+      import('../../../services/data/TaqwinDataService').then(({ taqwinDataService }) => {
+        Promise.all([
+          taqwinDataService.getProjectHierarchy(),
+          taqwinDataService.listSessions(10000),
+          taqwinDataService.getSessionDocuments(''),
+        ]).then(([projects, sessions, documents]) => {
+          setGraphProjects(projects);
+          setGraphSessions(sessions);
+          setGraphDocuments(documents);
+        }).finally(() => setGraphLoading(false));
+      });
+    }
+  }, [navigation.activeSubTab]);
+
   const tabs = [
     { id: 'hierarchy' as DashboardSubTab, label: 'Hierarchy', icon: LayoutDashboard },
     { id: 'sessions' as DashboardSubTab, label: 'Sessions', icon: Activity },
+    { id: 'graph' as DashboardSubTab, label: 'Graph', icon: Network },
   ];
 
   return (
@@ -57,6 +82,11 @@ export const DashboardLens: React.FC = () => {
               requestSqliteNavigate({ tableName, filter, issueType })
             }
             onActivityContextChange={handleActivityContextChange}
+            onNavigateToGraph={(sessionId, projectId) => {
+              if (sessionId) setSelectedSessionId(sessionId);
+              if (projectId) setSelectedProjectId(projectId);
+              setActiveSubTab('graph');
+            }}
             controlledNavigation={{
               viewLevel,
               selectedProjectId,
@@ -76,6 +106,37 @@ export const DashboardLens: React.FC = () => {
               setActiveSubTab('hierarchy');
             }}
           />
+        </div>
+        <div className="flex-1 flex flex-col overflow-hidden" style={{ display: navigation.activeSubTab === 'graph' ? 'flex' : 'none' }}>
+          {graphLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-center">
+                <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                <p className="text-sm text-zinc-400">Loading graph data...</p>
+              </div>
+            </div>
+          ) : (
+            <RelationshipGraph
+              projects={graphProjects}
+              allSessions={graphSessions}
+              allDocuments={graphDocuments}
+              onClose={() => setActiveSubTab('hierarchy')}
+              onNavigateToProject={(projectId) => {
+                setSelectedProjectId(projectId);
+                setViewLevel('sessions');
+                setActiveSubTab('hierarchy');
+              }}
+              onNavigateToSession={(sessionId, projectId) => {
+                setSelectedSessionId(sessionId);
+                if (projectId) setSelectedProjectId(projectId);
+                setViewLevel('session-detail');
+                setActiveSubTab('hierarchy');
+              }}
+              onNavigateToDocument={(documentId) => {
+                requestSqliteNavigate({ tableName: 'documents', filter: documentId });
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

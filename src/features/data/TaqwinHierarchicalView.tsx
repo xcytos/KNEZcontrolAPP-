@@ -17,6 +17,7 @@ import {
   GitBranch,
   AlertTriangle,
   GitCommit,
+  Network,
 } from 'lucide-react';
 import { 
   taqwinDataService, 
@@ -35,6 +36,7 @@ import { DocumentList, Document } from './components/DocumentList';
 import { DocumentDetailPanel } from './components/DocumentDetailPanel';
 import { ensurePostgresConnection } from '../../services/data/PostgresConnectionManager';
 import { RelationshipGraph } from './components/RelationshipGraph';
+import { useToast } from '../../components/ui/Toast';
 
 type ViewLevel = 'projects' | 'sessions' | 'session-detail';
 
@@ -50,8 +52,9 @@ export interface ControlledNavigationProps {
 export const TaqwinHierarchicalView: React.FC<{
   onNavigateToSqlite?: (tableName: string, filter?: string, issueType?: string) => void;
   onActivityContextChange?: (context: { sessionId?: string; sessionName?: string; projectId?: string }) => void;
+  onNavigateToGraph?: (sessionId?: string, projectId?: string) => void;
   controlledNavigation?: ControlledNavigationProps;
-}> = ({ onNavigateToSqlite, onActivityContextChange, controlledNavigation }) => {
+}> = ({ onNavigateToSqlite, onActivityContextChange, onNavigateToGraph, controlledNavigation }) => {
   const controlled = controlledNavigation;
 
   // Navigation state — either controlled from parent or local
@@ -102,6 +105,8 @@ export const TaqwinHierarchicalView: React.FC<{
     project_path: '',
     description: '',
   });
+
+  const { showToast } = useToast();
 
   // Cache previously loaded session hierarchies to avoid re-fetching
   const hierarchyCache = useRef<Map<string, any>>(new Map());
@@ -509,13 +514,13 @@ export const TaqwinHierarchicalView: React.FC<{
     try {
       // Validate required fields
       if (!newProjectData.project_id || !newProjectData.project_name || !newProjectData.project_path) {
-        alert('Please fill in all required fields: Project ID, Project Name, and Project Path');
+        showToast('Please fill in all required fields: Project ID, Project Name, and Project Path', 'warning');
         return;
       }
 
       // project_id is used as a SQL literal AND an identifier — restrict charset
       if (!/^[A-Za-z0-9._-]+$/.test(newProjectData.project_id)) {
-        alert('Project ID may only contain letters, numbers, dots, underscores and dashes');
+        showToast('Project ID may only contain letters, numbers, dots, underscores and dashes', 'warning');
         return;
       }
 
@@ -553,10 +558,10 @@ export const TaqwinHierarchicalView: React.FC<{
       // Reload projects list
       await loadProjects();
 
-      alert('Project added successfully!');
+      showToast('Project added successfully!', 'success');
     } catch (err) {
       console.error('[TaqwinHierarchicalView] Error adding project:', err);
-      alert(`Failed to add project: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      showToast(`Failed to add project: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
     }
   };
 
@@ -1203,6 +1208,20 @@ export const TaqwinHierarchicalView: React.FC<{
                           <Layers className="w-3 h-3 text-zinc-400" />
                           <span className="text-zinc-300">{(hierarchy.session as any).session_type}</span>
                         </div>
+                      )}
+                      
+                      {onNavigateToGraph && (
+                        <button
+                          onClick={() => onNavigateToGraph(
+                            (hierarchy.session as any).session_id,
+                            (hierarchy.session as any).project_id
+                          )}
+                          className="flex items-center gap-1.5 px-2 py-1 bg-purple-900/30 hover:bg-purple-900/50 border border-purple-700/50 rounded text-xs text-purple-300 transition-colors"
+                          title="Open in Relationship Graph"
+                        >
+                          <Network className="w-3 h-3" />
+                          Open Graph
+                        </button>
                       )}
                     </div>
 

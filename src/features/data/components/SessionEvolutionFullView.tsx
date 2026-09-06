@@ -6,6 +6,7 @@ import { FullViewHeader } from './FullViewHeader';
 import { SessionEvolutionChart } from './SessionEvolutionChart';
 import { RelationshipGraph } from './RelationshipGraph';
 import { Loader, AlertCircle } from 'lucide-react';
+import { useToast } from '../../../components/ui/Toast';
 
 export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   sessionId,
@@ -29,6 +30,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   const [allProjectSessions, setAllProjectSessions] = useState<any[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const loadRef = useRef(false);
+
+  const { showToast } = useToast();
 
   // Load session data - wrapped in useCallback to prevent infinite loops
   const loadSessionData = useCallback(async () => {
@@ -256,7 +259,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error('[SessionEvolutionFullView] Export error:', err);
-      alert('Failed to export session data');
+      showToast('Failed to export session data', 'error');
     }
   }, [sessionData, sessionId]);
 
