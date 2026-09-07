@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Command, Child } from "@tauri-apps/plugin-shell";
-import { TerminalSquare } from "lucide-react";
-import { logger, LogEntry } from '../../services/utils/LogService';
+import { TerminalSquare, Search, X } from "lucide-react";
+import { logger, LogEntry, LogLevel } from '../../services/utils/LogService';
 import { exportDiagnosticsBundle } from "../../services/analytics/DiagnosticsService";
+import { LOG_PAGES, CATEGORY_TO_PAGE, getLogPageFromLens, type LogPage } from '../../config/logCategories';
 
 type Tab = "logs" | "mcp" | "terminal";
 
@@ -24,6 +25,38 @@ const COMMANDS: { id: TerminalCommandId; label: string; kind: "spawn" }[] = [
   { id: "powershell", label: "PowerShell (custom)", kind: "spawn" },
 ];
 
+const PAGE_LABELS: Record<LogPage, string> = {
+  [LOG_PAGES.playground]: "Playground",
+  [LOG_PAGES.graph]: "Graph",
+  [LOG_PAGES.evolution]: "Evolution",
+  [LOG_PAGES.dashboard]: "Dashboard",
+  [LOG_PAGES.chat]: "Chat",
+  [LOG_PAGES.explorer]: "Explorer",
+  [LOG_PAGES.repository]: "Repository",
+  [LOG_PAGES.system]: "System",
+  [LOG_PAGES.mcp]: "MCP",
+};
+
+const LEVEL_OPTIONS: { value: LogLevel | "ALL"; label: string }[] = [
+  { value: "ALL", label: "All Levels" },
+  { value: LogLevel.ERROR, label: "Errors" },
+  { value: LogLevel.WARN, label: "Warnings" },
+  { value: LogLevel.INFO, label: "Info" },
+  { value: LogLevel.DEBUG, label: "Debug" },
+];
+
+/** Try to read the current page from FullViewerContext (graceful fallback if not available) */
+function useCurrentPage(): LogPage {
+  try {
+    // Dynamic import to avoid circular dependency issues
+    const { useFullViewer } = require('../../features/fullviewer/FullViewerContext');
+    const ctx = useFullViewer();
+    return getLogPageFromLens(ctx.activeLens, ctx.navigation?.activeSubTab);
+  } catch {
+    return LOG_PAGES.system;
+  }
+}
+
 export const FloatingConsole: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("logs");
@@ -34,9 +67,19 @@ export const FloatingConsole: React.FC = () => {
   const [psCommand, setPsCommand] = useState<string>("Get-Date");
   const [badges, setBadges] = useState<{ logs: number; mcp: number; terminal: number }>({ logs: 0, mcp: 0, terminal: 0 });
 
+  // Filter state
+  const [pageFilter, setPageFilter] = useState<LogPage | "all">("all");
+  const [levelFilter, setLevelFilter] = useState<LogLevel | "ALL">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [autoDetect, setAutoDetect] = useState(true);
+
+  const currentPage = useCurrentPage();
   const childRef = useRef<Child | null>(null);
   const w = window as any;
   const isTauri = !!w.__TAURI_INTERNALS__ || !!w.__TAURI__ || !!w.__TAURI_IPC__;
+
+  // Auto-detect: when autoDetect is on, follow the current page
+  const effectivePageFilter = autoDetect ? currentPage : pageFilter;
 
   useEffect(() => {
     const onOpen = (e: CustomEvent) => {
@@ -160,29 +203,83 @@ export const FloatingConsole: React.FC = () => {
     }
   };
 
-  if (typeof document === "undefined") return null;
+  // Filtered logs for the Logs tab
+  const filteredLogs = useMemo(() => {
+    let result = logs;
 
-  const filteredLogs = tab === "mcp" ? logs.filter((l) => l.category === "mcp") : logs;
+    // MCP tab: only MCP logs
+    if (tab === "mcp") {
+      result = result.filter((l) => l.category === "mcp" || CATEGORY_TO_PAGE[l.category] === LOG_PAGES.mcp);
+      return result;
+    }
+
+    // Page filter
+    if (effectivePageFilter !== "all") {
+      result = result.filter((l) => {
+        // Direct source match
+        if (l.source === effectivePageFilter) return true;
+        // Category-to-page mapping match
+        const page = CATEGORY_TO_PAGE[l.category];
+        if (page === effectivePageFilter) return true;
+        // System logs are always visible
+        if (page === LOG_PAGES.system) return true;
+        return false;
+      });
+    }
+
+    // Level filter
+    if (levelFilter !== "ALL") {
+      result = result.filter((l) => l.level === levelFilter);
+    }
+
+    // Search filter
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter((l) =>
+        l.message.toLowerCase().includes(q) ||
+        l.category.toLowerCase().includes(q)
+      );
+    }
+
+    return result;
+  }, [logs, tab, effectivePageFilter, levelFilter, searchQuery]);
+
+  // Count errors per page for badge
+  const pageErrorCount = useMemo(() => {
+    if (effectivePageFilter === "all") return logs.filter((l) => l.level === "ERROR").length;
+    return logs.filter((l) => {
+      if (l.level !== "ERROR") return false;
+      if (l.source === effectivePageFilter) return true;
+      return CATEGORY_TO_PAGE[l.category] === effectivePageFilter;
+    }).length;
+  }, [logs, effectivePageFilter]);
+
+  if (typeof document === "undefined") return null;
 
   return createPortal(
     <>
+      {/* Floating button - bottom right */}
       <button
         onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 w-12 h-12 rounded-full bg-zinc-900 border border-zinc-700 shadow-lg flex items-center justify-center text-zinc-200 hover:bg-zinc-800 transition-colors z-[9999] relative"
-        style={{ left: "auto", right: 20, bottom: 20 }}
+        className="fixed w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 shadow-lg flex items-center justify-center text-zinc-200 hover:bg-zinc-800 transition-colors relative"
+        style={{ right: 16, bottom: 16, left: "auto", zIndex: 99999 }}
         title="System Console"
       >
-        <TerminalSquare size={20} />
-        {(badges.logs + badges.mcp + badges.terminal) > 0 && (
+        <TerminalSquare size={18} />
+        {(badges.logs + badges.mcp + badges.terminal + pageErrorCount) > 0 && (
           <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-red-500 border border-zinc-950" />
         )}
       </button>
 
       {open && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-end justify-end p-5">
-          <div className="w-[520px] h-[420px] max-w-[calc(100vw-2.5rem)] max-h-[calc(100vh-2.5rem)] bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl overflow-hidden flex flex-col">
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end justify-end p-4"
+          style={{ zIndex: 99999 }}
+        >
+          <div className="w-[560px] h-[480px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl overflow-hidden flex flex-col">
+            {/* Header: Tabs + Actions */}
             <div className="px-3 py-2 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/40">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <button
                   onClick={() => setTab("logs")}
                   className={`text-xs px-2 py-1 rounded relative ${
@@ -223,7 +320,7 @@ export const FloatingConsole: React.FC = () => {
                   )}
                 </button>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <button
                   onClick={() => {
                     void (async () => {
@@ -237,14 +334,14 @@ export const FloatingConsole: React.FC = () => {
                       }
                     })();
                   }}
-                  className="text-xs px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors"
+                  className="text-[10px] px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
                 >
                   Export
                 </button>
                 {tab === "terminal" && (
                   <button
                     onClick={() => setCmdOutput("")}
-                    className="text-xs px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors"
+                    className="text-[10px] px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
                   >
                     Clear
                   </button>
@@ -254,26 +351,103 @@ export const FloatingConsole: React.FC = () => {
                     stop();
                     setOpen(false);
                   }}
-                  className="text-xs px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors"
+                  className="text-[10px] px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
                 >
                   Close
                 </button>
               </div>
             </div>
 
+            {/* Filter bar (Logs tab only) */}
+            {tab === "logs" && (
+              <div className="px-3 py-1.5 border-b border-zinc-800 flex items-center gap-2 bg-zinc-900/20">
+                {/* Auto-detect toggle */}
+                <label className="flex items-center gap-1 text-[10px] text-zinc-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoDetect}
+                    onChange={(e) => setAutoDetect(e.target.checked)}
+                    className="w-3 h-3 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-blue-500 focus:ring-offset-0"
+                  />
+                  Auto
+                </label>
+
+                {/* Page filter */}
+                <select
+                  value={effectivePageFilter}
+                  onChange={(e) => {
+                    const val = e.target.value as LogPage | "all";
+                    setAutoDetect(false);
+                    setPageFilter(val);
+                  }}
+                  className="bg-zinc-900 border border-zinc-700 text-zinc-200 text-[10px] rounded px-1.5 py-1 max-w-[100px]"
+                >
+                  <option value="all">All Pages</option>
+                  {Object.values(LOG_PAGES).map((p) => (
+                    <option key={p} value={p}>{PAGE_LABELS[p]}</option>
+                  ))}
+                </select>
+
+                {/* Level filter */}
+                <select
+                  value={levelFilter}
+                  onChange={(e) => setLevelFilter(e.target.value as LogLevel | "ALL")}
+                  className="bg-zinc-900 border border-zinc-700 text-zinc-200 text-[10px] rounded px-1.5 py-1 max-w-[80px]"
+                >
+                  {LEVEL_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+
+                {/* Search */}
+                <div className="flex-1 flex items-center gap-1 bg-zinc-900 border border-zinc-700 rounded px-1.5 py-0.5">
+                  <Search size={10} className="text-zinc-500 shrink-0" />
+                  <input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search logs..."
+                    className="bg-transparent text-zinc-200 text-[10px] w-full outline-none placeholder:text-zinc-600"
+                  />
+                  {searchQuery && (
+                    <button onClick={() => setSearchQuery("")} className="text-zinc-500 hover:text-zinc-300">
+                      <X size={10} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Count */}
+                <span className="text-[9px] text-zinc-600 whitespace-nowrap">
+                  {filteredLogs.length}
+                </span>
+              </div>
+            )}
+
+            {/* Content */}
             {tab === "logs" || tab === "mcp" ? (
-              <div className="flex-1 overflow-auto p-3 space-y-2 text-xs font-mono text-zinc-200">
+              <div className="flex-1 overflow-auto p-2 space-y-1 text-xs font-mono text-zinc-200">
                 {filteredLogs.length === 0 ? (
-                  <div className="text-zinc-500">No logs yet.</div>
+                  <div className="text-zinc-500 text-center py-8">
+                    {tab === "mcp" ? "No MCP logs yet." : "No logs match filters."}
+                  </div>
                 ) : (
                   filteredLogs.map((l, idx) => (
-                    <div key={`${l.id}-${l.timestamp}-${idx}`} className="border border-zinc-900 rounded p-2 bg-zinc-900/20">
-                      <div className="flex items-center justify-between">
-                        <div className="text-[10px] text-zinc-500">
-                          {new Date(l.timestamp).toLocaleTimeString()} • {l.category}
+                    <div key={`${l.id}-${l.timestamp}-${idx}`} className="border border-zinc-900/50 rounded px-2 py-1.5 bg-zinc-900/10 hover:bg-zinc-900/30 transition-colors">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[9px] text-zinc-600 shrink-0">
+                            {new Date(l.timestamp).toLocaleTimeString()}
+                          </span>
+                          <span className="text-[9px] text-zinc-500 truncate max-w-[120px]">
+                            {l.category}
+                          </span>
+                          {l.source && l.source !== CATEGORY_TO_PAGE[l.category] && (
+                            <span className="text-[8px] px-1 py-0.5 rounded bg-blue-900/30 text-blue-400 shrink-0">
+                              {l.source}
+                            </span>
+                          )}
                         </div>
                         <div
-                          className={`text-[10px] font-bold ${
+                          className={`text-[9px] font-bold shrink-0 ${
                             l.level === "ERROR"
                               ? "text-red-400"
                               : l.level === "WARN"
@@ -286,18 +460,18 @@ export const FloatingConsole: React.FC = () => {
                           {l.level}
                         </div>
                       </div>
-                      <div className="mt-1 whitespace-pre-wrap break-words">{l.message}</div>
+                      <div className="mt-0.5 text-[11px] whitespace-pre-wrap break-words text-zinc-300">{l.message}</div>
                     </div>
                   ))
                 )}
               </div>
             ) : (
               <>
-                <div className="p-3 border-b border-zinc-800 flex items-center gap-2">
+                <div className="p-2 border-b border-zinc-800 flex items-center gap-2">
                   <select
                     value={cmd}
                     onChange={(e) => setCmd(e.target.value as TerminalCommandId)}
-                    className="bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs rounded px-2 py-2 flex-1"
+                    className="bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs rounded px-2 py-1.5 flex-1"
                     disabled={running}
                   >
                     {COMMANDS.map((c) => (
@@ -311,21 +485,21 @@ export const FloatingConsole: React.FC = () => {
                       value={psCommand}
                       onChange={(e) => setPsCommand(e.target.value)}
                       placeholder="PowerShell -Command ..."
-                      className="bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs rounded px-2 py-2 flex-1"
+                      className="bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs rounded px-2 py-1.5 flex-1"
                       disabled={running}
                     />
                   )}
                   <button
                     onClick={run}
                     disabled={running}
-                    className="px-3 py-2 text-xs bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded transition-colors"
+                    className="px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded transition-colors"
                   >
                     Run
                   </button>
                   <button
                     onClick={stop}
                     disabled={!running}
-                    className="px-3 py-2 text-xs bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-200 rounded transition-colors"
+                    className="px-3 py-1.5 text-xs bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-200 rounded transition-colors"
                   >
                     Stop
                   </button>
