@@ -25,6 +25,8 @@ export interface LogEntry {
   category: string;
   message: string;
   details?: any;
+  /** Page/component that generated this log (e.g. 'playground', 'graph') */
+  source?: string;
 }
 
 class LogService {
@@ -139,7 +141,7 @@ class LogService {
      }
   }
 
-  private add(level: LogLevel, category: string, message: string, details?: any) {
+  private add(level: LogLevel, category: string, message: string, details?: any, source?: string) {
     let id: string;
     try {
       id = crypto.randomUUID();
@@ -157,6 +159,7 @@ class LogService {
       category,
       message: safeMessage,
       details: safeDetails,
+      ...(source ? { source } : {}),
     };
 
     this.logs.unshift(entry);
@@ -177,40 +180,60 @@ class LogService {
     this.persistLog(entry);
   }
 
-  debug(category: string, message: string, details?: any) {
-    this.add(LogLevel.DEBUG, category, message, details);
+  debug(category: string, message: string, details?: any, source?: string) {
+    this.add(LogLevel.DEBUG, category, message, details, source);
   }
 
-  debugThrottled(key: string, throttleMs: number, category: string, message: string, details?: any) {
-    this.addThrottled(key, throttleMs, LogLevel.DEBUG, category, message, details);
+  debugThrottled(key: string, throttleMs: number, category: string, message: string, details?: any, source?: string) {
+    this.addThrottled(key, throttleMs, LogLevel.DEBUG, category, message, details, source);
   }
 
-  info(category: string, message: string, details?: any) {
-    this.add(LogLevel.INFO, category, message, details);
+  info(category: string, message: string, details?: any, source?: string) {
+    this.add(LogLevel.INFO, category, message, details, source);
   }
 
-  infoThrottled(key: string, throttleMs: number, category: string, message: string, details?: any) {
-    this.addThrottled(key, throttleMs, LogLevel.INFO, category, message, details);
+  infoThrottled(key: string, throttleMs: number, category: string, message: string, details?: any, source?: string) {
+    this.addThrottled(key, throttleMs, LogLevel.INFO, category, message, details, source);
   }
 
-  warn(category: string, message: string, details?: any) {
-    this.add(LogLevel.WARN, category, message, details);
+  warn(category: string, message: string, details?: any, source?: string) {
+    this.add(LogLevel.WARN, category, message, details, source);
   }
 
-  warnThrottled(key: string, throttleMs: number, category: string, message: string, details?: any) {
-    this.addThrottled(key, throttleMs, LogLevel.WARN, category, message, details);
+  warnThrottled(key: string, throttleMs: number, category: string, message: string, details?: any, source?: string) {
+    this.addThrottled(key, throttleMs, LogLevel.WARN, category, message, details, source);
   }
 
-  error(category: string, message: string, details?: any) {
-    this.add(LogLevel.ERROR, category, message, details);
+  error(category: string, message: string, details?: any, source?: string) {
+    this.add(LogLevel.ERROR, category, message, details, source);
   }
 
-  errorThrottled(key: string, throttleMs: number, category: string, message: string, details?: any) {
-    this.addThrottled(key, throttleMs, LogLevel.ERROR, category, message, details);
+  errorThrottled(key: string, throttleMs: number, category: string, message: string, details?: any, source?: string) {
+    this.addThrottled(key, throttleMs, LogLevel.ERROR, category, message, details, source);
   }
 
   getLogs(): LogEntry[] {
     return this.logs;
+  }
+
+  /** Get logs filtered by source page */
+  getLogsBySource(source: string): LogEntry[] {
+    return this.logs.filter((l) => l.source === source);
+  }
+
+  /** Get logs filtered by category */
+  getLogsByCategory(category: string): LogEntry[] {
+    return this.logs.filter((l) => l.category === category);
+  }
+
+  /** Get logs filtered by level */
+  getLogsByLevel(level: LogLevel): LogEntry[] {
+    return this.logs.filter((l) => l.level === level);
+  }
+
+  /** Get logs matching a set of categories */
+  getLogsByCategories(categories: Set<string>): LogEntry[] {
+    return this.logs.filter((l) => categories.has(l.category));
   }
 
   subscribe(callback: (log: LogEntry) => void): () => void {
@@ -241,13 +264,14 @@ class LogService {
     level: LogLevel,
     category: string,
     message: string,
-    details?: any
+    details?: any,
+    source?: string
   ) {
     const now = Date.now();
     const last = this.lastLogByKey.get(key) ?? 0;
     if (now - last < Math.max(0, throttleMs)) return;
     this.lastLogByKey.set(key, now);
-    this.add(level, category, message, details);
+    this.add(level, category, message, details, source);
   }
 
   // Per-server MCP logging methods
