@@ -13,6 +13,14 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+
+  /* Z-index layer tokens */
+  --z-tooltip: 10;
+  --z-dropdown: 20;
+  --z-sidebar: 40;
+  --z-modal: 50;
+  --z-floating: 9999;
+  --z-floating-top: 99999;
 }
 
 html,

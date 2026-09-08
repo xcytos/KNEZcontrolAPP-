@@ -124,6 +124,7 @@ export class WorkspaceManager {
 
   // File management
   addFile(workspaceId: string, filePath: string, content?: string): void {
+    const { pathBasename } = require('../../../utils/path');
     const workspace = this.workspaces.get(workspaceId);
     if (!workspace) {
       throw new Error(`Workspace ${workspaceId} not found`);
@@ -132,7 +133,7 @@ export class WorkspaceManager {
     const relativePath = filePath.replace(workspace.path, '');
     const file: WorkspaceFile = {
       path: relativePath,
-      name: relativePath.split('/').pop() || relativePath,
+      name: pathBasename(relativePath),
       type: 'file',
       size: content ? content.length : 0,
       lastModified: new Date(),

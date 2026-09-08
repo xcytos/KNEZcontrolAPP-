@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { GitTreeEntry, GitStatusEntry, FileNodeData, ScanResult } from './types';
+import { pathSplit } from '../../utils/path';
 
 interface FsEntry {
   is_dir: boolean;
@@ -139,7 +140,7 @@ export class RepoScannerService {
     const dirMap = new Map<string, FileNodeData>();
 
     for (const entry of entries) {
-      const parts = entry.path.split('/');
+      const parts = pathSplit(entry.path);
       const name = parts.pop()!;
       const parentPath = parts.join('/');
 
@@ -168,7 +169,7 @@ export class RepoScannerService {
               type: 'directory',
               size: 0,
               sha: '',
-              depth: parentPrevPath ? parentPrevPath.split('/').length + 1 : 1,
+              depth: parentPrevPath ? pathSplit(parentPrevPath).length + 1 : 1,
               children: [],
             };
             dirMap.set(currentPath, dirNode);
