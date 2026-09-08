@@ -3,6 +3,7 @@ import { Loader, AlertCircle } from 'lucide-react';
 import { RepoVisualizer } from '../../repo/RepoVisualizer';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
 import { logger } from '../../../services/utils/LogService';
+import { useFullViewer } from '../FullViewerContext';
 import type { SessionContext } from '../types';
 
 interface RepositoryLensProps {
@@ -14,6 +15,7 @@ export const RepositoryLens: React.FC<RepositoryLensProps> = ({ sessionContext }
   const [sessions, setSessions] = useState<Array<{ session_id: string; display_id: string; name: string; project_id?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { refreshToken } = useFullViewer();
 
   useEffect(() => {
     const load = async () => {
@@ -42,7 +44,7 @@ export const RepositoryLens: React.FC<RepositoryLensProps> = ({ sessionContext }
       }
     };
     load();
-  }, []);
+  }, [refreshToken]);
 
   if (loading) {
     return (

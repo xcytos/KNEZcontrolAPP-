@@ -20,6 +20,8 @@ interface FullViewerContextType extends FullViewerState {
   setViewMode: (mode: 'timeline' | 'sections') => void;
   requestSqliteNavigate: (req: Omit<SqliteNavigateRequest, 'ts'>) => void;
   clearSqliteNavigateRequest: () => void;
+  refreshToken: number;
+  refreshAll: () => void;
 }
 
 const defaultNavigation: NavigationState = {
@@ -172,6 +174,11 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     setState(prev => ({ ...prev, sqliteNavigateRequest: null }));
   }, []);
 
+  const [refreshToken, setRefreshToken] = useState(0);
+  const refreshAll = useCallback(() => {
+    setRefreshToken((t) => t + 1);
+  }, []);
+
   return (
     <FullViewerContext.Provider value={{
       ...state,
@@ -190,6 +197,8 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
       setViewMode,
       requestSqliteNavigate,
       clearSqliteNavigateRequest,
+      refreshToken,
+      refreshAll,
     }}>
       {children}
     </FullViewerContext.Provider>

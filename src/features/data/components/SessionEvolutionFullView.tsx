@@ -16,6 +16,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   onClose,
   embedded = false,
   onNavigateToSession,
+  refreshSignal = 0,
 }) => {
   const [activeView, setActiveView] = useState<'timeline' | 'graph'>(initialView);
   const [filters, setFilters] = useState<EventTypeFilters>({
@@ -218,10 +219,16 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     }
   }, [sessionId]); // Only depend on sessionId
 
-  // Load session data on mount or when sessionId changes
+  const prevRefreshRef = useRef(refreshSignal);
+
+  // Load session data on mount, session change, or global refresh
   useEffect(() => {
+    if (prevRefreshRef.current !== refreshSignal) {
+      prevRefreshRef.current = refreshSignal;
+      loadRef.current = false;
+    }
     loadSessionData();
-  }, [sessionId]); // stable — sessionId from props only changes on deliberate selection
+  }, [sessionId, refreshSignal, loadSessionData]);
 
   // ESC closes the modal and focus trap management
   useEffect(() => {

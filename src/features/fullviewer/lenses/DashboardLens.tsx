@@ -13,7 +13,7 @@ export const DashboardLens: React.FC = () => {
     sessionContext, setSessionContext,
     navigation, setActiveSubTab,
     setSelectedSessionId, setSelectedProjectId, setViewLevel,
-    requestSqliteNavigate,
+    requestSqliteNavigate, refreshToken,
   } = useFullViewer();
   const { selectedSessionId, selectedProjectId, viewLevel } = navigation;
 
@@ -33,7 +33,7 @@ export const DashboardLens: React.FC = () => {
     loading: graphLoading,
     error: graphError,
     retry: retryGraph,
-  } = useGraphData({ enabled: navigation.activeSubTab === 'graph' });
+  } = useGraphData({ enabled: navigation.activeSubTab === 'graph', refreshSignal: refreshToken });
 
   const tabs = [
     { id: 'hierarchy' as DashboardSubTab, label: 'Hierarchy', icon: LayoutDashboard },
@@ -68,6 +68,7 @@ export const DashboardLens: React.FC = () => {
       <div className="flex-1 flex flex-col overflow-hidden">
         <div className="flex-1 flex flex-col overflow-hidden" style={{ display: navigation.activeSubTab === 'hierarchy' ? 'flex' : 'none' }}>
           <TaqwinHierarchicalView
+            refreshSignal={refreshToken}
             onNavigateToSqlite={(tableName, filter, issueType) =>
               requestSqliteNavigate({ tableName, filter, issueType })
             }

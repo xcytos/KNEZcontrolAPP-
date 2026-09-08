@@ -17,6 +17,7 @@ const graphCache = new Map<number, GraphCacheEntry>();
 interface UseGraphDataOptions {
   enabled?: boolean;
   sessionLimit?: number;
+  refreshSignal?: number;
 }
 
 interface UseGraphDataReturn {
@@ -29,7 +30,7 @@ interface UseGraphDataReturn {
 }
 
 export const useGraphData = (options: UseGraphDataOptions = {}): UseGraphDataReturn => {
-  const { enabled = true, sessionLimit = 10000 } = options;
+  const { enabled = true, sessionLimit = 10000, refreshSignal = 0 } = options;
 
   const [projects, setProjects] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -75,8 +76,11 @@ export const useGraphData = (options: UseGraphDataOptions = {}): UseGraphDataRet
   }, [sessionLimit]);
 
   useEffect(() => {
-    if (enabled) load();
-  }, [enabled, attempt, load]);
+    if (enabled) {
+      if (refreshSignal > 0) forceRef.current = true;
+      load();
+    }
+  }, [enabled, attempt, refreshSignal, load]);
 
   const retry = useCallback(() => {
     forceRef.current = true;

@@ -8,6 +8,7 @@ export interface SessionFullViewProps {
   onClose: () => void;
   embedded?: boolean;
   onNavigateToSession?: (sessionId: string, projectId?: string) => void;
+  refreshSignal?: number;
 }
 
 export interface SessionData {

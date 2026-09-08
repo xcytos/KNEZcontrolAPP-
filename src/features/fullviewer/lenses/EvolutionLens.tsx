@@ -33,7 +33,7 @@ export const EvolutionLens: React.FC<EvolutionLensProps> = ({
   onToggleSessions,
   onToggleEvolution,
 }) => {
-  const { setSessionContext, setSelectedSessionId, setSelectedProjectId, setViewLevel } = useFullViewer();
+  const { setSessionContext, setSelectedSessionId, setSelectedProjectId, setViewLevel, refreshToken } = useFullViewer();
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [showCreateView, setShowCreateView] = useState(false);
   const [activeViewId, setActiveViewId] = useState<string | null>(ViewManager.getActive()?.id ?? null);
@@ -149,6 +149,7 @@ export const EvolutionLens: React.FC<EvolutionLensProps> = ({
       </div>
       <SessionEvolutionFullView
         sessionId={sessionContext.sessionId}
+        refreshSignal={refreshToken}
         onClose={() => {
           if (onToggleEvolution) {
             onToggleEvolution();

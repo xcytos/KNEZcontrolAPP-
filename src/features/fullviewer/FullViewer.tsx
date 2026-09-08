@@ -26,7 +26,7 @@ const FullViewerInner: React.FC<{
     activeLens, setActiveLens, layoutMode,
     showActivityBar, toggleActivityBar, rightPanel, setRightPanel,
     sessionContext, setSessionContext, cycleLayoutMode,
-    secondaryLens, setSecondaryLens,
+    secondaryLens, setSecondaryLens, refreshAll,
   } = useFullViewer();
 
   const { sessionMetrics: stats, statusBarMetrics: statusBarStats } = useFullViewerStats(sessionContext.sessionId);
@@ -44,6 +44,8 @@ const FullViewerInner: React.FC<{
       if (isEditableTarget(e.target)) return;
       if (e.key >= '1' && e.key <= String(LENS_ORDER.length)) {
         setActiveLens(LENS_ORDER[Number(e.key) - 1]);
+      } else if (e.key === 'r' || e.key === 'R') {
+        refreshAll();
       } else if (e.key === '?') {
         setShowShortcuts((v) => !v);
       } else if (e.key === 'Escape' && showShortcuts) {
@@ -52,7 +54,7 @@ const FullViewerInner: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setActiveLens, showShortcuts]);
+  }, [setActiveLens, refreshAll, showShortcuts]);
 
   useEffect(() => {
     savePersistedLayout({
@@ -166,6 +168,7 @@ const FullViewerInner: React.FC<{
             rightPanel={rightPanel}
             onCycleLayout={cycleLayoutMode}
             onToggleRightPanel={() => setRightPanel(rightPanel === 'none' ? 'agent' : 'none')}
+            onRefresh={refreshAll}
             sessionContextName={sessionContext.sessionName}
           />
         )}
@@ -212,6 +215,10 @@ const FullViewerInner: React.FC<{
                 </li>
               ))}
               <li className="flex items-center gap-2 text-xs text-zinc-300 pt-1">
+                <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">R</kbd>
+                <span>Refresh all views</span>
+              </li>
+              <li className="flex items-center gap-2 text-xs text-zinc-300">
                 <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">?</kbd>
                 <span>Toggle this panel</span>
               </li>

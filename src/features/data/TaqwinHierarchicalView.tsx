@@ -57,7 +57,8 @@ export const TaqwinHierarchicalView: React.FC<{
   onActivityContextChange?: (context: { sessionId?: string; sessionName?: string; projectId?: string }) => void;
   onNavigateToGraph?: (sessionId?: string, projectId?: string) => void;
   controlledNavigation?: ControlledNavigationProps;
-}> = ({ onNavigateToSqlite, onActivityContextChange, onNavigateToGraph, controlledNavigation }) => {
+  refreshSignal?: number;
+}> = ({ onNavigateToSqlite, onActivityContextChange, onNavigateToGraph, controlledNavigation, refreshSignal = 0 }) => {
   const controlled = controlledNavigation;
 
   // Navigation state — either controlled from parent or local
@@ -116,19 +117,23 @@ export const TaqwinHierarchicalView: React.FC<{
   const loadingSessionRef = useRef<string | null>(null);
   const prevViewLevelRef = useRef<ViewLevel>(viewLevel);
 
-  // Load projects on mount
+  // Load projects on mount and on global refresh
   useEffect(() => {
     taqwinDataService.setDatabasePath(TAQWIN_DB_PATH);
     ensurePostgresConnection(); // Use shared utility
-    
+
+    if (refreshSignal > 0) {
+      hierarchyCache.current.clear();
+    }
+
     // Load core data
     loadProjects();
     loadIntegrityIssues();
-    
+
     // Load optional data in background (don't block UI)
     loadAllDocuments().catch(err => logger.warn('hierarchy', 'Background document load failed', { error: String(err) }));
     loadAllSessions().catch(err => logger.warn('hierarchy', 'Background session load failed', { error: String(err) }));
-  }, []);
+  }, [refreshSignal]);
 
   // Notify parent of activity context changes
   useEffect(() => {
