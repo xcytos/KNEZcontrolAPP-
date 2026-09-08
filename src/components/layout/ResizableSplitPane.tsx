@@ -8,7 +8,19 @@ interface ResizableSplitPaneProps {
   minLeftWidth?: number;
   maxLeftWidth?: number;
   className?: string;
+  storageKey?: string;
 }
+
+const loadSplitWidth = (storageKey: string | undefined, fallback: number): number => {
+  if (!storageKey) return fallback;
+  try {
+    const raw = localStorage.getItem(`knez.split.${storageKey}`);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+};
 
 export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
   left,
@@ -17,8 +29,9 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
   minLeftWidth = 160,
   maxLeftWidth = 500,
   className = '',
+  storageKey,
 }) => {
-  const [leftWidth, setLeftWidth] = useState(defaultLeftWidth);
+  const [leftWidth, setLeftWidth] = useState(() => loadSplitWidth(storageKey, defaultLeftWidth));
   const [isDragging, setIsDragging] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -38,6 +51,16 @@ export const ResizableSplitPane: React.FC<ResizableSplitPaneProps> = ({
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
   }, []);
+
+  useEffect(() => {
+    if (!isDragging && storageKey) {
+      try {
+        localStorage.setItem(`knez.split.${storageKey}`, String(leftWidth));
+      } catch {
+        // storage unavailable — split width simply won't persist
+      }
+    }
+  }, [isDragging, leftWidth, storageKey]);
 
   useEffect(() => {
     if (isDragging) {

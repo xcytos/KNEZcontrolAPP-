@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityBar } from './ActivityBar';
 import { StatusBar } from './StatusBar';
 import { Toolbar } from './Toolbar';
@@ -16,6 +16,7 @@ import { FileDetailPanel } from './panels/FileDetailPanel';
 import { useFullViewer, FullViewerProvider } from './FullViewerContext';
 import { LensErrorBoundary } from './LensErrorBoundary';
 import { useFullViewerStats } from './hooks/useFullViewerStats';
+import { LENS_ORDER, buildLocationHash, isEditableTarget, savePersistedLayout } from './navigation';
 import type { LensType } from './types';
 
 const FullViewerInner: React.FC<{
@@ -29,12 +30,46 @@ const FullViewerInner: React.FC<{
   } = useFullViewer();
 
   const { sessionMetrics: stats, statusBarMetrics: statusBarStats } = useFullViewerStats(sessionContext.sessionId);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const { navigation } = useFullViewer();
 
   useEffect(() => {
     if (activeLens === 'combined') {
       setRightPanel('none');
     }
   }, [activeLens, setRightPanel]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      if (e.key >= '1' && e.key <= String(LENS_ORDER.length)) {
+        setActiveLens(LENS_ORDER[Number(e.key) - 1]);
+      } else if (e.key === '?') {
+        setShowShortcuts((v) => !v);
+      } else if (e.key === 'Escape' && showShortcuts) {
+        setShowShortcuts(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setActiveLens, showShortcuts]);
+
+  useEffect(() => {
+    savePersistedLayout({
+      activeLens,
+      activeSubTab: navigation.activeSubTab,
+      layoutMode,
+    });
+    const hash = buildLocationHash({
+      lens: activeLens,
+      sub: activeLens === 'dashboard' ? navigation.activeSubTab : undefined,
+      sessionId: navigation.selectedSessionId || undefined,
+      projectId: navigation.selectedProjectId || undefined,
+    });
+    if (window.location.hash !== hash) {
+      window.history.replaceState(null, '', hash);
+    }
+  }, [activeLens, layoutMode, navigation.activeSubTab, navigation.selectedSessionId, navigation.selectedProjectId]);
 
   const lensContent: Record<string, React.ReactNode> = {
     dashboard: <LensErrorBoundary lens="dashboard"><DashboardLens /></LensErrorBoundary>,
@@ -153,6 +188,43 @@ const FullViewerInner: React.FC<{
           stats={statusBarStats}
         />
       </div>
+
+      {showShortcuts && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-modal-top"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+          onClick={() => setShowShortcuts(false)}
+        >
+          <div
+            className="bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl p-5 w-72"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-sm font-semibold text-zinc-100 mb-3">Keyboard shortcuts</h2>
+            <ul className="space-y-1.5">
+              {LENS_ORDER.map((lens, i) => (
+                <li key={lens} className="flex items-center gap-2 text-xs text-zinc-300">
+                  <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">
+                    {i + 1}
+                  </kbd>
+                  <span className="capitalize">{lens}</span>
+                </li>
+              ))}
+              <li className="flex items-center gap-2 text-xs text-zinc-300 pt-1">
+                <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">?</kbd>
+                <span>Toggle this panel</span>
+              </li>
+            </ul>
+            <button
+              onClick={() => setShowShortcuts(false)}
+              className="mt-4 w-full px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-xs text-zinc-200 transition-colors"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

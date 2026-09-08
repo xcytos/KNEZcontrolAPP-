@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
 import type { LensType, LayoutMode, RightPanelContent, FullViewerState, NavigationState, DashboardSubTab, ViewLevel, SqliteNavigateRequest } from './types';
 import { useSession } from '../../contexts/SessionContext';
+import { loadPersistedLayout, parseLocationHash } from './navigation';
 import { logger } from '../../services/utils/LogService';
 
 interface FullViewerContextType extends FullViewerState {
@@ -47,16 +48,30 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
 }) => {
   const session = useSession();
   
-  const [state, setState] = useState<FullViewerState>({
-    ...defaultState,
-    ...initialState,
-    navigation: { ...defaultNavigation, ...initialState?.navigation },
-    sessionContext: {
-      sessionId: session.currentSessionId || undefined,
-      sessionName: session.currentSessionName || undefined,
-      projectId: session.currentProjectId || undefined,
-      projectName: session.currentProjectName || undefined,
-    },
+  const [state, setState] = useState<FullViewerState>(() => {
+    const persisted = loadPersistedLayout();
+    const hashed = parseLocationHash();
+    return {
+      ...defaultState,
+      ...initialState,
+      ...(persisted.activeLens ? { activeLens: persisted.activeLens } : {}),
+      ...(persisted.layoutMode ? { layoutMode: persisted.layoutMode } : {}),
+      ...(hashed.lens ? { activeLens: hashed.lens } : {}),
+      navigation: {
+        ...defaultNavigation,
+        ...initialState?.navigation,
+        ...(persisted.activeSubTab ? { activeSubTab: persisted.activeSubTab } : {}),
+        ...(hashed.sub ? { activeSubTab: hashed.sub } : {}),
+        ...(hashed.sessionId ? { selectedSessionId: hashed.sessionId, viewLevel: 'session-detail' as const } : {}),
+        ...(hashed.projectId ? { selectedProjectId: hashed.projectId } : {}),
+      },
+      sessionContext: {
+        sessionId: hashed.sessionId || session.currentSessionId || undefined,
+        sessionName: session.currentSessionName || undefined,
+        projectId: hashed.projectId || session.currentProjectId || undefined,
+        projectName: session.currentProjectName || undefined,
+      },
+    };
   });
 
   const setActiveLens = useCallback((lens: LensType) => {

@@ -176,6 +176,7 @@ export const EvolutionLens: React.FC<EvolutionLensProps> = ({
           defaultLeftWidth={288}
           minLeftWidth={160}
           maxLeftWidth={500}
+          storageKey="evolution"
           left={sessionsPanel}
           right={evolutionContent}
         />
