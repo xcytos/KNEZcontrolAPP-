@@ -415,7 +415,7 @@ export function PlaygroundProvider({ children }: { children: React.ReactNode }) 
           left: overlayRect.left,
           width: overlayRect.width,
           height: overlayRect.height,
-          zIndex: 50,
+          zIndex: 'var(--z-modal)',
           pointerEvents: overlayRect.width > 0 ? 'auto' : 'none',
           overflow: 'hidden',
           backgroundColor: '#111827',

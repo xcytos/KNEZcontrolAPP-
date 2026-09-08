@@ -261,8 +261,8 @@ export const FloatingConsole: React.FC = () => {
       {/* Floating button - bottom right */}
       <button
         onClick={() => setOpen(true)}
-        className="fixed w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 shadow-lg flex items-center justify-center text-zinc-200 hover:bg-zinc-800 transition-colors relative"
-        style={{ right: 16, bottom: 16, left: "auto", zIndex: 99999 }}
+        className="fixed w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 shadow-lg flex items-center justify-center text-zinc-200 hover:bg-zinc-800 transition-colors relative z-floating-top"
+        style={{ right: 16, bottom: 16, left: "auto" }}
         title="System Console"
       >
         <TerminalSquare size={18} />
@@ -273,8 +273,7 @@ export const FloatingConsole: React.FC = () => {
 
       {open && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end justify-end p-4"
-          style={{ zIndex: 99999 }}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end justify-end p-4 z-floating-top"
         >
           <div className="w-[560px] h-[480px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] bg-zinc-950 border border-zinc-800 rounded-xl shadow-2xl overflow-hidden flex flex-col">
             {/* Header: Tabs + Actions */}

@@ -19,6 +19,9 @@
   --z-dropdown: 20;
   --z-sidebar: 40;
   --z-modal: 50;
+  --z-modal-top: 100;
+  --z-overlay: 1000;
+  --z-popover: 2000;
   --z-floating: 9999;
   --z-floating-top: 99999;
 }
@@ -71,3 +74,13 @@ body {
 .animate-fade-in {
   animation: fade-in 0.3s ease-out;
 }
+
+.z-tooltip { z-index: var(--z-tooltip); }
+.z-dropdown { z-index: var(--z-dropdown); }
+.z-sidebar { z-index: var(--z-sidebar); }
+.z-modal { z-index: var(--z-modal); }
+.z-modal-top { z-index: var(--z-modal-top); }
+.z-overlay { z-index: var(--z-overlay); }
+.z-popover { z-index: var(--z-popover); }
+.z-floating { z-index: var(--z-floating); }
+.z-floating-top { z-index: var(--z-floating-top); }

@@ -28,7 +28,7 @@ export function E2EBanner() {
   if (!enabled) return null;
 
   return (
-    <div className="fixed top-2 right-2 z-[9999] pointer-events-none">
+    <div className="fixed top-2 right-2 z-floating pointer-events-none">
       <div className="pointer-events-auto flex items-center gap-2 bg-zinc-950/90 border border-zinc-800 rounded px-3 py-2 text-xs text-zinc-200 shadow-lg">
         <div className="font-mono text-zinc-400">E2E</div>
         <div className="font-mono">{label || "window"}</div>

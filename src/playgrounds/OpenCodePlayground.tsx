@@ -63,7 +63,7 @@ export const OpenCodePlayground: React.FC<OpenCodePlaygroundProps> = ({
 
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', backgroundColor: '#000000', position: 'relative' }}>
-      <span style={{ position: 'absolute', top: 0, left: 4, fontSize: 8, color: '#ff4444', fontWeight: 'bold', zIndex: 20 }}>⬤OPENCODE</span>
+      <span style={{ position: 'absolute', top: 0, left: 4, fontSize: 8, color: '#ff4444', fontWeight: 'bold', zIndex: 'var(--z-tooltip)' }}>⬤OPENCODE</span>
       <div style={{
         display: 'flex',
         alignItems: 'center',

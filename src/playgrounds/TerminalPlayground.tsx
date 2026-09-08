@@ -62,7 +62,7 @@ export const TerminalPlayground: React.FC<TerminalPlaygroundProps> = ({
 
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', backgroundColor: '#0d1117', position: 'relative' }}>
-      <span style={{ position: 'absolute', top: 0, left: 4, fontSize: 8, color: '#ff4444', fontWeight: 'bold', zIndex: 20 }}>⬤TERMINAL</span>
+      <span style={{ position: 'absolute', top: 0, left: 4, fontSize: 8, color: '#ff4444', fontWeight: 'bold', zIndex: 'var(--z-tooltip)' }}>⬤TERMINAL</span>
       {headerVisible && (
       <div style={{
         padding: '6px 14px',

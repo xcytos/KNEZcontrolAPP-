@@ -818,7 +818,7 @@ export const ChatPane: React.FC<Props> = ({ sessionId, readOnly, systemStatus })
                <div className="text-[10px] text-zinc-500 font-mono">ID: {sessionId?.substring(0,8)}...</div>
             </div>
          </div>
-         <div className="flex items-center gap-2" style={{ zIndex: 1000, position: 'relative' }}>
+          <div className="flex items-center gap-2 z-overlay" style={{ position: 'relative' }}>
             <div className="flex items-center border border-zinc-800 rounded-md overflow-hidden bg-zinc-950/40">
               <button
                 type="button"
@@ -925,7 +925,7 @@ export const ChatPane: React.FC<Props> = ({ sessionId, readOnly, systemStatus })
                 <MoreVertical size={18} />
               </button>
               {headerMenuOpen && (
-                <div className="absolute right-0 mt-2 w-52 rounded-lg border border-zinc-800 bg-zinc-950 shadow-xl overflow-hidden" style={{ zIndex: 2000 }}>
+                <div className="absolute right-0 mt-2 w-52 rounded-lg border border-zinc-800 bg-zinc-950 shadow-xl overflow-hidden z-popover">
                   <button
                     type="button"
                     onClick={() => {

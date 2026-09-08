@@ -1310,7 +1310,7 @@ export const McpInspectorPanel: React.FC = () => {
       </div>
 
       {showAddServer && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4">
+        <div className="fixed inset-0 z-modal-top flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-2xl rounded-lg border border-zinc-800 bg-zinc-950 shadow-xl">
             <div className="flex items-center justify-between gap-3 p-3 border-b border-zinc-800">
               <div className="text-sm font-semibold text-zinc-200">Add MCP Server (JSON)</div>

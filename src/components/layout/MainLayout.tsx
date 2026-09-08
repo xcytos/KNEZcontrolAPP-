@@ -106,7 +106,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           </header>
 
           {onHeaderToggle && (
-            <div className="absolute z-50" style={{ top: headerVisible ? '' : '0', right: '1rem', bottom: '', transform: headerVisible ? 'translateY(0.75rem)' : 'translateY(0.5rem)' }}>
+            <div className="absolute z-modal" style={{ top: headerVisible ? '' : '0', right: '1rem', bottom: '', transform: headerVisible ? 'translateY(0.75rem)' : 'translateY(0.5rem)' }}>
               <button
                 onClick={onHeaderToggle}
                 className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors bg-zinc-900/80 rounded"
@@ -128,7 +128,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                 display: 'flex',
                 position: 'absolute',
                 inset: headerVisible ? '56px 0 0 0' : 0,
-                zIndex: 40,
+                zIndex: 'var(--z-sidebar)',
               }}
             >
               <PlaygroundContainer />
