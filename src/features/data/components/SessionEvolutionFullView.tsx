@@ -32,6 +32,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   const [allProjectSessions, setAllProjectSessions] = useState<any[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const loadRef = useRef(false);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   const { showToast } = useToast();
 
@@ -221,13 +223,55 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     loadSessionData();
   }, [sessionId]); // stable — sessionId from props only changes on deliberate selection
 
-  // ESC closes the modal (tooltip on the close button promises this)
+  // ESC closes the modal and focus trap management
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
+    if (!modalRef.current) return;
+    
+    // Save previously focused element
+    previouslyFocusedRef.current = document.activeElement as HTMLElement;
+    
+    // Focus the modal (first focusable element or modal itself)
+    const firstFocusable = modalRef.current.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') as HTMLElement;
+    if (firstFocusable) {
+      firstFocusable.focus();
+    } else {
+      modalRef.current.focus();
+    }
+    
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      
+      // Tab trap
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusableElements = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') as NodeListOf<HTMLElement>;
+        if (focusableElements.length === 0) return;
+        
+        const firstElement = focusableElements[0];
+        const lastElement = focusableElements[focusableElements.length - 1];
+        
+        if (e.shiftKey) {
+          if (document.activeElement === firstElement) {
+            e.preventDefault();
+            lastElement.focus();
+          }
+        } else {
+          if (document.activeElement === lastElement) {
+            e.preventDefault();
+            firstElement.focus();
+          }
+        }
+      }
     };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    
+    window.addEventListener('keydown', handleKeyDown);
+    
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      // Restore focus to previously focused element
+      if (previouslyFocusedRef.current) {
+        previouslyFocusedRef.current.focus();
+      }
+    };
   }, [onClose]);
 
   const handleExport = useCallback((format: 'json' | 'markdown') => {
@@ -278,6 +322,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
 
   return (
     <div
+      ref={modalRef}
+      tabIndex={-1}
       className={`${
         embedded ? 'relative' : 'fixed inset-0'
       } z-50 bg-zinc-950 flex overflow-hidden`}
