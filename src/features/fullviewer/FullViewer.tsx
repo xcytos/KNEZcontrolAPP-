@@ -14,6 +14,7 @@ import { SessionContextPanel } from './panels/SessionContextPanel';
 import { AgentChatPanel } from './panels/AgentChatPanel';
 import { FileDetailPanel } from './panels/FileDetailPanel';
 import { useFullViewer, FullViewerProvider } from './FullViewerContext';
+import { LensErrorBoundary } from './LensErrorBoundary';
 import { useFullViewerStats } from './hooks/useFullViewerStats';
 import type { LensType } from './types';
 
@@ -36,26 +37,28 @@ const FullViewerInner: React.FC<{
   }, [activeLens, setRightPanel]);
 
   const lensContent: Record<string, React.ReactNode> = {
-    dashboard: <DashboardLens />,
-    evolution: <EvolutionLens sessionContext={sessionContext} />,
-    combined: <CombinedView sessionContext={sessionContext} />,
-    explorer: <ExplorerLens />,
+    dashboard: <LensErrorBoundary lens="dashboard"><DashboardLens /></LensErrorBoundary>,
+    evolution: <LensErrorBoundary lens="evolution"><EvolutionLens sessionContext={sessionContext} /></LensErrorBoundary>,
+    combined: <LensErrorBoundary lens="combined"><CombinedView sessionContext={sessionContext} /></LensErrorBoundary>,
+    explorer: <LensErrorBoundary lens="explorer"><ExplorerLens /></LensErrorBoundary>,
     graph: (
-      <GraphLens
-        onClose={() => setActiveLens('dashboard')}
-        onNavigateToSession={(sessionId, projectId) => {
-          setSessionContext({ sessionId, projectId });
-          setActiveLens('evolution');
-        }}
-        onNavigateToProject={(projectId) => {
-          setSessionContext({ projectId });
-          setActiveLens('dashboard');
-        }}
-      />
+      <LensErrorBoundary lens="graph">
+        <GraphLens
+          onClose={() => setActiveLens('dashboard')}
+          onNavigateToSession={(sessionId, projectId) => {
+            setSessionContext({ sessionId, projectId });
+            setActiveLens('evolution');
+          }}
+          onNavigateToProject={(projectId) => {
+            setSessionContext({ projectId });
+            setActiveLens('dashboard');
+          }}
+        />
+      </LensErrorBoundary>
     ),
-    repository: <RepositoryLens sessionContext={sessionContext} />,
-    playground: <PlaygroundLens />,
-    chat: <ChatLens sessionContext={sessionContext} />,
+    repository: <LensErrorBoundary lens="repository"><RepositoryLens sessionContext={sessionContext} /></LensErrorBoundary>,
+    playground: <LensErrorBoundary lens="playground"><PlaygroundLens /></LensErrorBoundary>,
+    chat: <LensErrorBoundary lens="chat"><ChatLens sessionContext={sessionContext} /></LensErrorBoundary>,
   };
 
   const renderSecondaryLens = () => {

@@ -12,13 +12,13 @@ interface HealthStatus {
   database: string;
 }
 
-export const PostgresDataView: React.FC = () => {
+export const PostgresDataView: React.FC<{ initialSearch?: string }> = ({ initialSearch }) => {
   const [documents, setDocuments] = useState<OrmDocument[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<OrmDocument | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearch ?? '');
   const [filterType, setFilterType] = useState<string>('all');
   const [connecting, setConnecting] = useState(false);
   const [showConfigDialog, setShowConfigDialog] = useState(false);
@@ -45,7 +45,11 @@ export const PostgresDataView: React.FC = () => {
           host: config.host,
           database: config.database,
         });
-        await loadDocuments();
+        if (initialSearch?.trim()) {
+          await searchWithQuery(initialSearch);
+        } else {
+          await loadDocuments();
+        }
       } else {
         setError('Failed to connect to PostgreSQL');
         setHealth({
@@ -91,6 +95,20 @@ export const PostgresDataView: React.FC = () => {
     setError(null);
     try {
       const docs = await postgresService.searchDocuments(searchQuery, 50);
+      setDocuments(docs);
+    } catch (err: any) {
+      logger.error('postgres', 'Search failed', { error: String(err) });
+      setError(err?.message || 'Search failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const searchWithQuery = async (query: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const docs = await postgresService.searchDocuments(query, 50);
       setDocuments(docs);
     } catch (err: any) {
       logger.error('postgres', 'Search failed', { error: String(err) });

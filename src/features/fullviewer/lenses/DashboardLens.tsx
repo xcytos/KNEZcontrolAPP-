@@ -135,7 +135,7 @@ export const DashboardLens: React.FC = () => {
                 setActiveSubTab('hierarchy');
               }}
               onNavigateToDocument={(documentId) => {
-                requestSqliteNavigate({ tableName: 'documents', filter: documentId });
+                requestSqliteNavigate({ tableName: 'documents', filter: documentId, source: 'postgres' });
               }}
             />
           )}

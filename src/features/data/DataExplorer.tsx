@@ -17,11 +17,13 @@ interface DataExplorerProps {
   /** preselect a data source (e.g. deep-link from dashboard integrity rows) */
   initialSource?: DataSource;
   initialSqliteBrowserState?: SqliteBrowserState;
+  initialPostgresSearch?: string;
 }
 
 export const DataExplorer: React.FC<DataExplorerProps> = ({
   initialSource,
   initialSqliteBrowserState,
+  initialPostgresSearch,
 }) => {
   const [activeSource, setActiveSource] = useState<DataSource>(initialSource ?? 'control-app');
   const [sqliteBrowserState, setSqliteBrowserState] = useState<SqliteBrowserState>(
@@ -122,7 +124,7 @@ export const DataExplorer: React.FC<DataExplorerProps> = ({
       <div className="flex-1 overflow-hidden">
         {activeSource === 'git-stats' && <GitStatisticsView />}
         {activeSource === 'control-app' && <ControlAppDataView />}
-        {activeSource === 'postgres' && <PostgresDataView />}
+        {activeSource === 'postgres' && <PostgresDataView key={initialPostgresSearch ?? 'default'} initialSearch={initialPostgresSearch} />}
         {activeSource === 'sqlite-browser' && (
           <GenericSqliteView 
             initialState={sqliteBrowserState}

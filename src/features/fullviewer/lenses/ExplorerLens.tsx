@@ -14,17 +14,24 @@ export const ExplorerLens: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sqliteNavigateRequest?.ts]);
 
+  const targetSource = sqliteNavigateRequest?.source ?? 'sqlite-browser';
+
   return (
     <div className="h-full">
       <DataExplorer
-        initialSource={sqliteNavigateRequest ? 'sqlite-browser' : undefined}
+        initialSource={sqliteNavigateRequest ? targetSource : undefined}
         initialSqliteBrowserState={
-          sqliteNavigateRequest
+          sqliteNavigateRequest && targetSource === 'sqlite-browser'
             ? {
                 tableName: sqliteNavigateRequest.tableName,
                 filter: sqliteNavigateRequest.filter,
                 issueType: sqliteNavigateRequest.issueType,
               }
+            : undefined
+        }
+        initialPostgresSearch={
+          sqliteNavigateRequest && targetSource === 'postgres'
+            ? sqliteNavigateRequest.filter
             : undefined
         }
       />

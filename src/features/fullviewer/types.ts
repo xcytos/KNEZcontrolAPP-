@@ -47,6 +47,8 @@ export interface SqliteNavigateRequest {
   tableName: string;
   filter?: string;
   issueType?: string;
+  /** deep-link target: sqlite tables live in SQLite browser, documents live in Postgres */
+  source?: 'sqlite-browser' | 'postgres';
   /** bumped on every request so consumers can detect re-navigation */
   ts: number;
 }
