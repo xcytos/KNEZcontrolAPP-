@@ -230,13 +230,17 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     loadSessionData();
   }, [sessionId, refreshSignal, loadSessionData]);
 
-  // ESC closes the modal and focus trap management
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // ESC closes the modal and focus trap management (modal mode only —
+  // embedded panes share the page tab order and must not steal focus)
   useEffect(() => {
-    if (!modalRef.current) return;
-    
+    if (embedded || !modalRef.current) return;
+
     // Save previously focused element
     previouslyFocusedRef.current = document.activeElement as HTMLElement;
-    
+
     // Focus the modal (first focusable element or modal itself)
     const firstFocusable = modalRef.current.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') as HTMLElement;
     if (firstFocusable) {
@@ -244,18 +248,18 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     } else {
       modalRef.current.focus();
     }
-    
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      
+      if (e.key === 'Escape') onCloseRef.current();
+
       // Tab trap
       if (e.key === 'Tab' && modalRef.current) {
         const focusableElements = modalRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') as NodeListOf<HTMLElement>;
         if (focusableElements.length === 0) return;
-        
+
         const firstElement = focusableElements[0];
         const lastElement = focusableElements[focusableElements.length - 1];
-        
+
         if (e.shiftKey) {
           if (document.activeElement === firstElement) {
             e.preventDefault();
@@ -269,9 +273,9 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
         }
       }
     };
-    
+
     window.addEventListener('keydown', handleKeyDown);
-    
+
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       // Restore focus to previously focused element
@@ -279,7 +283,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
         previouslyFocusedRef.current.focus();
       }
     };
-  }, [onClose]);
+  }, [embedded, sessionId]);
 
   const handleExport = useCallback((format: 'json' | 'markdown') => {
     if (!sessionData) return;

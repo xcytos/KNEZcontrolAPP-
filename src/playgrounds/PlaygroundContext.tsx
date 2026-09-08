@@ -347,17 +347,42 @@ export function PlaygroundProvider({ children }: { children: React.ReactNode }) 
   const activeTab = tabs.find(t => t.id === viewState.panel.activeTabId);
   const overlayHidden = activeTab?.type === PlaygroundType.AGENT_MANAGER;
 
+  const overlayRectRef = useRef({ top: 0, left: 0, width: 0, height: 0 });
+  const scrollRafRef = useRef(0);
+
+  const setOverlayRectIfChanged = useCallback((next: { top: number; left: number; width: number; height: number }) => {
+    const prev = overlayRectRef.current;
+    if (
+      prev.top === next.top &&
+      prev.left === next.left &&
+      prev.width === next.width &&
+      prev.height === next.height
+    ) {
+      return;
+    }
+    overlayRectRef.current = next;
+    setOverlayRect(next);
+  }, []);
+
   // Find the visible viewport element and update overlay position
   const updateOverlayFromVisible = useCallback(() => {
     for (const el of viewportMapRef.current.values()) {
       if (el.offsetParent !== null) {
         const rect = el.getBoundingClientRect();
-        setOverlayRect({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
+        setOverlayRectIfChanged({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
         return;
       }
     }
-    setOverlayRect({ top: 0, left: 0, width: 0, height: 0 });
-  }, []);
+    setOverlayRectIfChanged({ top: 0, left: 0, width: 0, height: 0 });
+  }, [setOverlayRectIfChanged]);
+
+  const scheduleOverlayUpdate = useCallback(() => {
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      updateOverlayFromVisible();
+    });
+  }, [updateOverlayFromVisible]);
 
   // Single ResizeObserver observes all registered viewports
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
@@ -370,13 +395,17 @@ export function PlaygroundProvider({ children }: { children: React.ReactNode }) 
     }
     // Re-evaluate in case a viewport registered before the ResizeObserver existed
     updateOverlayFromVisible();
-    window.addEventListener('scroll', updateOverlayFromVisible, true);
+    window.addEventListener('scroll', scheduleOverlayUpdate, true);
     return () => {
       ro.disconnect();
       resizeObserverRef.current = null;
-      window.removeEventListener('scroll', updateOverlayFromVisible, true);
+      window.removeEventListener('scroll', scheduleOverlayUpdate, true);
+      if (scrollRafRef.current) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = 0;
+      }
     };
-  }, [updateOverlayFromVisible]);
+  }, [updateOverlayFromVisible, scheduleOverlayUpdate]);
 
   const registerViewport = useCallback((id: string, el: HTMLDivElement | null) => {
     const ro = resizeObserverRef.current;

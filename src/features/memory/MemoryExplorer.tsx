@@ -63,13 +63,17 @@ export const MemoryExplorer: React.FC<{ sessionId: string | null; readOnly: bool
         }
       }
       
-      // Number keys for tab switching
-      if (e.key === '1' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        setActiveTab('memories');
-      } else if (e.key === '2' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        setActiveTab('eventsourced');
-      } else if (e.key === '3' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        setActiveTab('knowledge');
+      // Number keys for tab switching (ignored while typing)
+      const inEditable = e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName));
+      if (!inEditable) {
+        if (e.key === '1' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          setActiveTab('memories');
+        } else if (e.key === '2' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          setActiveTab('eventsourced');
+        } else if (e.key === '3' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          setActiveTab('knowledge');
+        }
       }
       
       // Escape to clear search
