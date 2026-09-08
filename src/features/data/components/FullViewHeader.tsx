@@ -131,6 +131,7 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
           onClick={onClose}
           className="p-2 hover:bg-zinc-800 rounded transition-colors"
           title="Close (ESC)"
+          aria-label="Close session view"
         >
           <X className="w-5 h-5 text-zinc-400" />
         </button>
@@ -150,6 +151,8 @@ interface TabButtonProps {
 const TabButton: React.FC<TabButtonProps> = ({ active, onClick, icon: Icon, label }) => {
   return (
     <button
+      role="tab"
+      aria-selected={active}
       onClick={onClick}
       className={`px-4 py-2 flex items-center gap-2 text-sm font-medium rounded transition-colors ${
         active
@@ -187,6 +190,7 @@ const FilterToggle: React.FC<FilterToggleProps> = ({ label, active, onChange, co
   return (
     <button
       onClick={() => onChange(!active)}
+      aria-pressed={active}
       className={`px-2 py-1 text-xs font-medium rounded border flex items-center gap-1.5 transition-all hover:opacity-80 ${classes}`}
       title={`Toggle ${label}`}
     >

@@ -206,6 +206,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                   onClick={handleCopyPath}
                   className="p-1 hover:bg-zinc-800 rounded transition-colors"
                   title="Copy path"
+                  aria-label="Copy file path"
                 >
                   <Copy className="w-3 h-3 text-zinc-400" />
                 </button>

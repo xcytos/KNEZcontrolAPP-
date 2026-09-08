@@ -66,12 +66,14 @@ export const DashboardLens: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full">
-      <div className={`flex gap-1 px-4 py-2 border-b ${colors.border.default} bg-zinc-900/30 flex-shrink-0`}>
+      <div className={`flex gap-1 px-4 py-2 border-b ${colors.border.default} bg-zinc-900/30 flex-shrink-0`} role="tablist" aria-label="Dashboard views">
         {tabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
+              role="tab"
+              aria-selected={navigation.activeSubTab === tab.id}
               onClick={() => setActiveSubTab(tab.id)}
               className={`flex items-center gap-1.5 px-3 py-1.5 ${borderRadius.md} text-xs transition-all ${
                 navigation.activeSubTab === tab.id

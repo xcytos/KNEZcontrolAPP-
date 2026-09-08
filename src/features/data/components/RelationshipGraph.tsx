@@ -520,6 +520,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             onClick={onClose}
             className="p-2 hover:bg-zinc-800 rounded transition-colors"
             title="Close"
+            aria-label="Close graph"
           >
             <X className="w-5 h-5 text-zinc-400" />
           </button>
@@ -565,6 +566,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search name / id…"
+            aria-label="Search nodes by name or id"
             className="w-44 px-3 py-1.5 text-sm bg-zinc-800 border border-zinc-700 rounded text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500"
           />
           {searchQuery && (
@@ -583,6 +585,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             {stats.orphanedSessions > 0 && (
               <button
                 onClick={() => setOrphanFilter(f => (f === 'sessions' ? 'none' : 'sessions'))}
+                aria-pressed={orphanFilter === 'sessions'}
                 className={`px-3 py-1 rounded border transition-colors ${
                   orphanFilter === 'sessions'
                     ? 'bg-amber-600/60 border-amber-500 text-white'
@@ -596,6 +599,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             {stats.orphanedDocuments > 0 && (
               <button
                 onClick={() => setOrphanFilter(f => (f === 'documents' ? 'none' : 'documents'))}
+                aria-pressed={orphanFilter === 'documents'}
                 className={`px-3 py-1 rounded border transition-colors ${
                   orphanFilter === 'documents'
                     ? 'bg-amber-600/60 border-amber-500 text-white'
