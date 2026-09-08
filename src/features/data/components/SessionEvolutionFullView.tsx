@@ -8,6 +8,7 @@ import { RelationshipGraph } from './RelationshipGraph';
 import { Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '../../../components/ui/Toast';
 import { formatDateOnly } from '../../../utils/datetime';
+import { logger } from '../../../services/utils/LogService';
 
 export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   sessionId,
@@ -40,7 +41,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     if (loadRef.current) return;
     loadRef.current = true;
     const requestTime = Date.now();
-    console.log(`[SessionEvolutionFullView] Loading session ${sessionId} at ${new Date().toISOString()}`);
+    logger.info('session_timeline', 'Loading session', { sessionId, time: new Date().toISOString() });
     try {
       setLoading(true);
       setError(null);
@@ -60,7 +61,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
       try {
         documents = await taqwinDataService.getSessionDocuments(sessionId) || [];
       } catch (err) {
-        console.warn('[SessionEvolutionFullView] Failed to load documents:', err);
+        logger.warn('session_timeline', 'Failed to load documents', { error: String(err) });
       }
       
       // Load all sessions from the same project for the graph
@@ -69,7 +70,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
           const allSessions = await taqwinDataService.getProjectSessions(session.project_id);
           setAllProjectSessions(allSessions || [session]);
         } catch (err) {
-          console.warn('[SessionEvolutionFullView] Failed to load project sessions:', err);
+          logger.warn('session_timeline', 'Failed to load project sessions', { error: String(err) });
           setAllProjectSessions([session]);
         }
       } else {
@@ -202,7 +203,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to load session data';
       setError(errorMsg);
-      console.error('[SessionEvolutionFullView] Load error:', err);
+      logger.error('session_timeline', 'Load error', { error: String(err) });
     } finally {
       loadRef.current = false;
       const elapsed = Date.now() - requestTime;
@@ -210,7 +211,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
       if (elapsed < minLoadMs) {
         await new Promise(r => setTimeout(r, minLoadMs - elapsed));
       }
-      console.log(`[SessionEvolutionFullView] Finished loading session ${sessionId} in ${Math.max(elapsed, minLoadMs)}ms`);
+      logger.info('session_timeline', 'Finished loading session', { sessionId, elapsed: Math.max(elapsed, minLoadMs) });
       setLoading(false);
     }
   }, [sessionId]); // Only depend on sessionId
@@ -259,7 +260,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error('[SessionEvolutionFullView] Export error:', err);
+      logger.error('session_timeline', 'Export error', { error: String(err) });
       showToast('Failed to export session data', 'error');
     }
   }, [sessionData, sessionId]);

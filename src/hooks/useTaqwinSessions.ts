@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { taqwinDataService, SessionListItem } from '../services/data/TaqwinDataService';
 import { TAQWIN_DB_PATH } from '../config/taqwinConfig';
+import { logger } from '../services/utils/LogService';
 
 interface UseTaqwinSessionsOptions {
   limit?: number;
@@ -43,7 +44,7 @@ export const useTaqwinSessions = (options: UseTaqwinSessionsOptions = {}): UseTa
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to load sessions';
       setError(errorMsg);
-      console.error('[useTaqwinSessions] Error loading sessions:', err);
+      logger.error('hierarchy', 'Error loading sessions', { error: String(err) });
     } finally {
       setLoading(false);
     }

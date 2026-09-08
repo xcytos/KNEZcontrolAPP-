@@ -4,6 +4,7 @@ import { genericSqliteService } from '../../services/data/GenericSqliteService';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { open } from '@tauri-apps/plugin-dialog';
 import { formatDateOnly } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 interface TableStats {
   name: string;
@@ -90,7 +91,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
       const result = await genericSqliteService.executeQuery(query);
       setAvailableSessions(result || []);
     } catch (err) {
-      console.error('[GenericSqliteView] Failed to load sessions:', err);
+      logger.error('sqlite', 'Failed to load sessions', { error: String(err) });
     }
   };
 
@@ -100,7 +101,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
       const result = await genericSqliteService.executeQuery(query);
       setAvailableProjects(result || []);
     } catch (err) {
-      console.error('[GenericSqliteView] Failed to load projects:', err);
+      logger.error('sqlite', 'Failed to load projects', { error: String(err) });
     }
   };
 
@@ -125,7 +126,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
         await handleSetPath(selected);
       }
     } catch (err) {
-      console.error('[GenericSqliteView] File picker error:', err);
+      logger.error('sqlite', 'File picker error', { error: String(err) });
       setError('Failed to open file picker');
     }
   };
@@ -150,7 +151,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
           const count = await genericSqliteService.getRowCount(name);
           tableStats.push({ name, rowCount: count });
         } catch (err) {
-          console.error(`Failed to get count for ${name}:`, err);
+          logger.error('sqlite', 'Failed to get row count', { table: name, error: String(err) });
           tableStats.push({ name, rowCount: 0 });
         }
       }
@@ -162,7 +163,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
         setSelectedTable(tableStats[0].name);
       }
     } catch (err: any) {
-      console.error('[GenericSqliteView] Failed to load tables:', err);
+      logger.error('sqlite', 'Failed to load tables', { error: String(err?.message || err) });
       setError(err?.message || 'Failed to load tables from database');
     } finally {
       setLoading(false);
@@ -200,7 +201,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
           records = result || [];
         } else {
           // Filter references columns not in this table, clear filter and load all
-          console.warn(`[GenericSqliteView] Filter contains columns not in ${tableName}, clearing filter`);
+          logger.warn('sqlite', 'Filter contains columns not in table, clearing filter', { table: tableName });
           setFilterApplied(null);
           setIssueType(null);
           records = await genericSqliteService.queryTable(tableName, 100);
@@ -218,7 +219,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
         }
       }, 0);
     } catch (err: any) {
-      console.error(`[GenericSqliteView] Failed to load ${tableName}:`, err);
+      logger.error('sqlite', 'Failed to load table data', { table: tableName, error: String(err?.message || err) });
       setError(err?.message || `Failed to load ${tableName} data`);
       setData([]);
       setColumns([]);
@@ -245,7 +246,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
       const colUpper = col.toUpperCase();
       
       if (!sqlKeywords.has(colUpper) && !tableColumns.includes(col)) {
-        console.warn(`[GenericSqliteView] Column '${col}' not found in table columns:`, tableColumns);
+        logger.warn('sqlite', 'Column not found in table columns', { col, tableColumns });
         return false;
       }
     }
@@ -319,7 +320,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
           await genericSqliteService.deleteRow(selectedTable, pkColumn, pkValue);
           successCount++;
         } catch (err) {
-          console.error(`Failed to delete row ${pkValue}:`, err);
+          logger.error('sqlite', 'Failed to delete row', { pkValue, error: String(err) });
           errorCount++;
         }
       }
@@ -364,7 +365,7 @@ export const GenericSqliteView: React.FC<GenericSqliteViewProps> = ({ initialSta
           );
           successCount++;
         } catch (err) {
-          console.error(`Failed to link row ${pkValue}:`, err);
+          logger.error('sqlite', 'Failed to link row', { pkValue, error: String(err) });
           errorCount++;
         }
       }

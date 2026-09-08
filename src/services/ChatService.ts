@@ -2351,13 +2351,13 @@ export class ChatService {
     let firstTokenReceived = false;
     try {
       for await (const chunk of knezClient.chatCompletionsStream(finalMessages as any, sessionId, { signal: controller.signal, onMeta })) {
-        console.log('[ChatService] Chunk received:', chunk.substring(0, 50), 'streamId:', streamId, 'currentStreamId:', this.state.currentStreamId);
+        logger.debug('chat', 'Chunk received', { chunk: chunk.substring(0, 50), streamId, currentStreamId: this.state.currentStreamId });
         if (streamId !== this.state.currentStreamId) break;
         if (controller.signal.aborted) break;
 
         // P5.2 T3/T4: Trigger FIRST_TOKEN event on first chunk
         if (!firstTokenReceived && chunk.trim()) {
-          console.log('[ChatService] First token received, triggering FIRST_TOKEN phase');
+          logger.debug('chat', 'First token received, triggering FIRST_TOKEN phase');
           firstTokenReceived = true;
           this.setPhase("FIRST_TOKEN", assistantId);
         }
@@ -2410,11 +2410,11 @@ export class ChatService {
     if (!item) return;
 
     // STEP 4: Hard lock check - reject if execution is already active
-    console.log('[ChatService] deliverQueueItem called', { id, sessionId: item.sessionId, currentPhase: this.phaseManager?.getPhase() });
+    logger.debug('chat', 'deliverQueueItem called', { id, sessionId: item.sessionId, currentPhase: this.phaseManager?.getPhase() });
     if (this.executionCoordinator && this.executionCoordinator.isActive()) {
       const activeExecutionId = this.executionCoordinator.getCurrentExecutionId();
       const executionState = activeExecutionId ? this.executionCoordinator.getExecutionState(activeExecutionId) : null;
-      console.log('[ChatService] Execution lock rejected delivery', { id, activeExecutionId, executionState });
+      logger.debug('chat', 'Execution lock rejected delivery', { id, activeExecutionId, executionState });
       logger.warn("chat_service", "single_execution_lock_rejected", { 
         sessionId: item.sessionId, 
         id,

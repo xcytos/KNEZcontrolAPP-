@@ -99,9 +99,9 @@ function AppContent() {
       try {
         const loader = getStaticMemoryLoader();
         const status = await loader.loadMemories();
-        console.log('[App] Static memories loaded:', status);
+        logger.info('system', 'Static memories loaded', status);
       } catch (error) {
-        console.error('[App] Failed to load static memories:', error);
+        logger.error('system', 'Failed to load static memories', { error: String(error) });
       }
     };
     void loadMemories();

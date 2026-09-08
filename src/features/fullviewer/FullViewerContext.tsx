@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
 import type { LensType, LayoutMode, RightPanelContent, FullViewerState, NavigationState, DashboardSubTab, ViewLevel, SqliteNavigateRequest } from './types';
 import { useSession } from '../../contexts/SessionContext';
+import { logger } from '../../services/utils/LogService';
 
 interface FullViewerContextType extends FullViewerState {
   setActiveLens: (lens: LensType) => void;
@@ -75,7 +76,7 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
   }, []);
 
   const setSessionContext = useCallback((ctx: Record<string, any>) => {
-    console.log(`[FullViewerContext] setSessionContext at ${new Date().toISOString()}:`, ctx);
+    logger.info('dashboard', 'setSessionContext', { time: new Date().toISOString(), ...ctx });
     
     // Handle both old format (sessionId, projectId) and new format (currentSessionId, currentProjectId)
     const sessionId = ctx.currentSessionId ?? ctx.sessionId;

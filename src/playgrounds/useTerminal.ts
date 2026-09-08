@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { listen } from '@tauri-apps/api/event';
 import { getTerminalManager, TerminalRuntimeManager } from './TerminalRuntimeManager';
 import { pushOutput, getOutput, clearOutput, pushSession } from './terminalStorage';
+import { logger } from '../services/utils/LogService';
 
 export type TerminalStatus = 'idle' | 'spawning' | 'connected' | 'error' | 'disconnected';
 
@@ -101,7 +102,7 @@ export function useTerminal({
         if (isUnmounted) return false;
         if (el.offsetParent !== null && el.clientWidth > 0 && el.clientHeight > 0) return true;
       }
-      console.warn('[useTerminal] container never got a non-zero size; opening anyway');
+      logger.warn('playground', 'Container never got a non-zero size; opening anyway');
       return el.clientWidth > 0 && el.clientHeight > 0;
     };
 
@@ -175,12 +176,12 @@ export function useTerminal({
               fitAddon.fit();
               if (localPty && localIsConnected) {
                 localPty.resize(terminal.cols, terminal.rows).catch((error: any) => {
-                  console.warn('Failed to resize PTY:', error);
+                  logger.warn('playground', 'Failed to resize PTY', { error: String(error) });
                 });
               }
               terminal.refresh(0, terminal.rows - 1);
             } catch (error) {
-              console.error('Failed to handle terminal resize:', error);
+              logger.error('playground', 'Failed to handle terminal resize', { error: String(error) });
             }
           }
         }, 150);
@@ -222,7 +223,7 @@ export function useTerminal({
       terminal.onData((data) => {
         if (localPty && localIsConnected) {
           try { localPty.write(data); } catch (error) {
-            console.error('Failed to write to PTY:', error);
+            logger.error('playground', 'Failed to write to PTY', { error: String(error) });
           }
         }
       });
@@ -309,7 +310,7 @@ export function useTerminal({
         const onError = (event: any) => {
           if (event.ptyId === localPty?.id && terminal) {
             const errorMsg = event.error?.message || 'Unknown PTY error';
-            console.error('PTY Error:', errorMsg);
+            logger.error('playground', 'PTY Error', { error: errorMsg });
             terminal.write(`\r\n\x1b[31m[PTY ERROR] ${errorMsg}\x1b[0m\r\n`);
           }
         };
@@ -318,7 +319,7 @@ export function useTerminal({
 
       } catch (error) {
         if (isUnmounted) return;
-        console.error('[useTerminal] Failed to initialize:', error);
+        logger.error('playground', 'Failed to initialize terminal', { error: String(error) });
         setStatus('error');
         if (terminal) {
           terminal.write(`\r\n\x1b[31m[FAILED TO SPAWN] ${error}\x1b[0m\r\n`);
@@ -371,7 +372,7 @@ export function useTerminal({
       const terminalManager = getTerminalManager();
       if (currentSessionId) {
         terminalManager.destroyTerminal(currentSessionId).catch((error: any) => {
-          console.error('Failed to destroy terminal:', error);
+          logger.error('playground', 'Failed to destroy terminal', { error: String(error) });
           if (localPtyRef.current) localPtyRef.current.destroy();
         });
       }

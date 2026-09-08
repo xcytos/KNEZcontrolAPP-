@@ -38,6 +38,7 @@ import { ensurePostgresConnection } from '../../services/data/PostgresConnection
 import { RelationshipGraph } from './components/RelationshipGraph';
 import { useToast } from '../../components/ui/Toast';
 import { formatDateTime } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 type ViewLevel = 'projects' | 'sessions' | 'session-detail';
 
@@ -124,8 +125,8 @@ export const TaqwinHierarchicalView: React.FC<{
     loadIntegrityIssues();
     
     // Load optional data in background (don't block UI)
-    loadAllDocuments().catch(err => console.warn('[TaqwinHierarchicalView] Background document load failed:', err));
-    loadAllSessions().catch(err => console.warn('[TaqwinHierarchicalView] Background session load failed:', err));
+    loadAllDocuments().catch(err => logger.warn('hierarchy', 'Background document load failed', { error: String(err) }));
+    loadAllSessions().catch(err => logger.warn('hierarchy', 'Background session load failed', { error: String(err) }));
   }, []);
 
   // Notify parent of activity context changes
@@ -153,12 +154,12 @@ export const TaqwinHierarchicalView: React.FC<{
 
   const loadAllDocuments = async () => {
     try {
-      console.log('[TaqwinHierarchicalView] Loading all documents...');
+      logger.debug('hierarchy', 'Loading all documents');
       const docs = await taqwinDataService.getSessionDocuments(''); // Empty string to get all
-      console.log('[TaqwinHierarchicalView] All documents loaded:', docs.length);
+      logger.info('hierarchy', 'All documents loaded', { count: docs.length });
       setAllDocuments(docs);
     } catch (err) {
-      console.warn('[TaqwinHierarchicalView] Could not load all documents:', err);
+      logger.warn('hierarchy', 'Could not load all documents', { error: String(err) });
       setAllDocuments([]);
     }
   };
@@ -166,10 +167,10 @@ export const TaqwinHierarchicalView: React.FC<{
   const loadAllSessions = async () => {
     try {
       const allSessionsData = await taqwinDataService.listSessions(10000); // Get all sessions
-      console.log('[TaqwinHierarchicalView] All sessions loaded:', allSessionsData.length);
+      logger.info('hierarchy', 'All sessions loaded', { count: allSessionsData.length });
       setAllSessions(allSessionsData);
     } catch (err) {
-      console.warn('[TaqwinHierarchicalView] Could not load all sessions:', err);
+      logger.warn('hierarchy', 'Could not load all sessions', { error: String(err) });
       setAllSessions([]);
     }
   };
@@ -178,7 +179,7 @@ export const TaqwinHierarchicalView: React.FC<{
     try {
       setError(null);
       const projectData = await taqwinDataService.getProjectHierarchy();
-      console.log('[TaqwinHierarchicalView] Projects hierarchy loaded:', projectData);
+      logger.info('hierarchy', 'Projects hierarchy loaded', { count: projectData?.length });
       
       // Load session counts for each project (recursively for children)
       const allSessions = await taqwinDataService.listSessions(10000);
@@ -200,11 +201,11 @@ export const TaqwinHierarchicalView: React.FC<{
       // Count orphaned sessions
       const orphanedSessions = allSessions.filter((s: any) => !s.project_id || s.project_id === '');
       if (orphanedSessions.length > 0) {
-        console.log('[TaqwinHierarchicalView] Found orphaned sessions:', orphanedSessions.length);
+        logger.debug('hierarchy', 'Found orphaned sessions', { count: orphanedSessions.length });
       }
     } catch (err) {
       const errorMsg = `Failed to load projects: ${err instanceof Error ? err.message : 'Unknown error'}`;
-      console.error('[TaqwinHierarchicalView] Error loading projects:', err);
+      logger.error('hierarchy', 'Error loading projects', { error: String(err) });
       setError(errorMsg);
     }
   };
@@ -214,7 +215,7 @@ export const TaqwinHierarchicalView: React.FC<{
       const issues = await taqwinDataService.getDataIntegrityIssues();
       setIntegrityIssues(issues);
     } catch (err) {
-      console.error('[TaqwinHierarchicalView] Error loading integrity issues:', err);
+      logger.error('hierarchy', 'Error loading integrity issues', { error: String(err) });
     }
   };
 
@@ -259,7 +260,7 @@ export const TaqwinHierarchicalView: React.FC<{
       setProjectBreadcrumb(breadcrumb);
       
       const projectSessions = await taqwinDataService.getProjectSessions(projectId);
-      console.log('[TaqwinHierarchicalView] Project sessions loaded:', projectSessions);
+      logger.info('hierarchy', 'Project sessions loaded', { count: projectSessions.length });
       setSessions(projectSessions);
       setViewLevel('sessions');
       
@@ -271,13 +272,13 @@ export const TaqwinHierarchicalView: React.FC<{
       
       // Load project documents - fetch fresh data for all sessions
       try {
-        console.log('[TaqwinHierarchicalView] Loading documents for project sessions...');
+        logger.debug('hierarchy', 'Loading documents for project sessions');
         const sessionIds = projectSessions.map((s) => s.session_id || s.id).filter(Boolean);
         
         // Fetch documents for each session (parallel requests)
         const docPromises = sessionIds.map(sessionId => 
           taqwinDataService.getSessionDocuments(sessionId).catch(err => {
-            console.warn(`[TaqwinHierarchicalView] Failed to load docs for session ${sessionId}:`, err);
+            logger.warn('hierarchy', 'Failed to load docs for session', { sessionId, error: String(err) });
             return [];
           })
         );
@@ -290,15 +291,15 @@ export const TaqwinHierarchicalView: React.FC<{
           new Map(allProjectDocs.map(doc => [doc.document_id, doc])).values()
         );
         
-        console.log('[TaqwinHierarchicalView] Project documents loaded:', uniqueDocs.length, 'unique docs from', sessionIds.length, 'sessions');
+        logger.info('hierarchy', 'Project documents loaded', { count: uniqueDocs.length, sessions: sessionIds.length });
         setProjectDocuments(uniqueDocs);
       } catch (docErr) {
-        console.warn('[TaqwinHierarchicalView] Could not load project documents:', docErr);
+        logger.warn('hierarchy', 'Could not load project documents', { error: String(docErr) });
         setProjectDocuments([]);
       }
     } catch (err) {
       const errorMsg = `Failed to load sessions: ${err instanceof Error ? err.message : 'Unknown error'}`;
-      console.error('[TaqwinHierarchicalView] Error loading sessions:', err);
+      logger.error('hierarchy', 'Error loading sessions', { error: String(err) });
       setError(errorMsg);
     } finally {
       setLoading(false);
@@ -320,26 +321,26 @@ export const TaqwinHierarchicalView: React.FC<{
       setError(null);
       setHierarchy(null);
 
-      console.log('[TaqwinHierarchicalView] Loading hierarchy for session:', sessionId);
+      logger.info('session_timeline', 'Loading hierarchy for session', { sessionId });
       const data = await taqwinDataService.getSessionHierarchy(sessionId);
       if (loadingSessionRef.current !== sessionId) return;
-      console.log('[TaqwinHierarchicalView] Hierarchy loaded:', data);
+      logger.info('session_timeline', 'Hierarchy loaded', { checkpoints: data?.checkpoints?.length, events: data?.events?.length });
       setHierarchy(data);
 
-      console.log('[TaqwinHierarchicalView] Loading timeline...');
+      logger.info('session_timeline', 'Loading timeline');
       const timelineData = await taqwinDataService.getSessionTimeline(sessionId);
       if (loadingSessionRef.current !== sessionId) return;
-      console.log('[TaqwinHierarchicalView] Timeline loaded:', timelineData.length, 'items');
+      logger.info('session_timeline', 'Timeline loaded', { count: timelineData.length });
       setTimeline(timelineData);
 
       let docs: any[] = [];
       try {
         docs = await taqwinDataService.getSessionDocuments(sessionId) || [];
         if (loadingSessionRef.current !== sessionId) return;
-        console.log('[TaqwinHierarchicalView] Session documents loaded:', docs);
+        logger.info('session_timeline', 'Session documents loaded', { count: docs.length });
         setSessionDocuments(docs);
       } catch (docErr) {
-        console.warn('[TaqwinHierarchicalView] Could not load session documents:', docErr);
+        logger.warn('session_timeline', 'Could not load session documents', { error: String(docErr) });
         setSessionDocuments([]);
       }
 
@@ -351,10 +352,10 @@ export const TaqwinHierarchicalView: React.FC<{
         decisions: true,
         documents: true,
       });
-      console.log('[TaqwinHierarchicalView] Hierarchy loading complete');
+      logger.info('session_timeline', 'Hierarchy loading complete');
     } catch (err) {
       const errorMsg = `Failed to load hierarchy: ${err instanceof Error ? err.message : 'Unknown error'}`;
-      console.error('[TaqwinHierarchicalView] Error loading hierarchy:', err);
+      logger.error('session_timeline', 'Error loading hierarchy', { error: String(err) });
       setError(errorMsg);
     } finally {
       if (loadingSessionRef.current === sessionId) loadingSessionRef.current = null;
@@ -554,7 +555,7 @@ export const TaqwinHierarchicalView: React.FC<{
 
       showToast('Project added successfully!', 'success');
     } catch (err) {
-      console.error('[TaqwinHierarchicalView] Error adding project:', err);
+      logger.error('hierarchy', 'Error adding project', { error: String(err) });
       showToast(`Failed to add project: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
     }
   };
@@ -595,7 +596,7 @@ export const TaqwinHierarchicalView: React.FC<{
       // loadSessionHierarchy manages its own loading state
       await loadSessionHierarchy(sessionId);
     } catch (err) {
-      console.error('[TaqwinHierarchicalView] Error navigating to session:', err);
+      logger.error('hierarchy', 'Error navigating to session', { error: String(err) });
       setError(`Failed to navigate to session: ${err instanceof Error ? err.message : 'Unknown error'}`);
       setLoading(false); // Ensure loading is cleared on error
     }

@@ -9,6 +9,7 @@ import { Session, StoredMessage } from '../../session/SessionDatabase';
 import { sessionDatabase } from '../../session/SessionDatabase';
 import { getSimpleMemoryStorage } from '../../memory/storage/SimpleMemoryStorage';
 import { v4 as uuidv4 } from 'uuid';
+import { logger } from '../../utils/LogService';
 
 export interface MemoryCandidate {
   id: string;
@@ -698,11 +699,11 @@ export class ChatMemorySyncService {
       let session: Session | undefined;
       
       try {
-        console.log(`Loading session ${sessionId} from session database`);
+        logger.debug('chat_service', 'Loading session from database', { sessionId });
         session = await sessionDatabase.getSession(sessionId);
         
         if (!session) {
-          console.log(`Session ${sessionId} not found in session database, creating fallback session`);
+          logger.debug('chat_service', 'Session not found, creating fallback', { sessionId });
           
           // Create fallback session
           session = {
@@ -716,11 +717,11 @@ export class ChatMemorySyncService {
           
           // Save to session database
           await sessionDatabase.saveSession(session.id, session.name);
-          console.log(`Created and saved fallback session ${sessionId}`);
+          logger.debug('chat_service', 'Created and saved fallback session', { sessionId });
         }
         
       } catch (error) {
-        console.error(`Failed to get session ${sessionId}:`, error);
+        logger.error('chat_service', 'Failed to get session', { sessionId, error: String(error) });
         
         // Final fallback: Create minimal session
         session = {
@@ -802,7 +803,7 @@ export class ChatMemorySyncService {
   forceClearSyncState(sessionId: string): void {
     const progress = this.syncProgress.get(sessionId);
     if (progress) {
-      console.warn(`Force clearing stuck sync state for session: ${sessionId}`);
+      logger.warn('chat_service', 'Force clearing stuck sync state', { sessionId });
       this.syncProgress.delete(sessionId);
       
       // Notify listeners that sync is cleared
@@ -834,7 +835,7 @@ export class ChatMemorySyncService {
     }
     
     if (stuckSessions.length > 0) {
-      console.warn(`Clearing ${stuckSessions.length} stuck sync states: ${stuckSessions.join(', ')}`);
+      logger.warn('chat_service', 'Clearing stuck sync states', { count: stuckSessions.length, sessions: stuckSessions.join(', ') });
       stuckSessions.forEach(sessionId => this.forceClearSyncState(sessionId));
     }
   }
@@ -867,7 +868,7 @@ export class ChatMemorySyncService {
       try {
         listener(progress);
       } catch (error) {
-        console.error('Error in progress listener:', error);
+        logger.error('chat_service', 'Error in progress listener', { error: String(error) });
       }
     });
   }
@@ -877,12 +878,12 @@ export class ChatMemorySyncService {
    */
   private async getSessionMessages(sessionId: string): Promise<StoredMessage[]> {
     try {
-      console.log(`Loading messages for session ${sessionId} from session database`);
+      logger.debug('chat_service', 'Loading messages', { sessionId });
       const messages = await sessionDatabase.loadMessages(sessionId);
-      console.log(`Loaded ${messages.length} messages for session ${sessionId}`);
+      logger.debug('chat_service', 'Loaded messages', { sessionId, count: messages.length });
       return messages;
     } catch (error) {
-      console.error(`Failed to load messages for session ${sessionId}:`, error);
+      logger.error('chat_service', 'Failed to load messages', { sessionId, error: String(error) });
       return [];
     }
   }
@@ -910,9 +911,9 @@ export class ChatMemorySyncService {
           candidate.sourceMessageIds
         );
         injectedIds.push(memoryId);
-        console.log(`Successfully injected memory: ${candidate.title} (${memoryId})`);
+        logger.debug('chat_service', 'Successfully injected memory', { title: candidate.title, memoryId });
       } catch (error) {
-        console.error(`Failed to inject memory candidate ${candidate.id}:`, error);
+        logger.error('chat_service', 'Failed to inject memory candidate', { candidateId: candidate.id, error: String(error) });
       }
     }
     

@@ -1,3 +1,5 @@
+import { logger } from '../services/utils/LogService';
+
 const STORAGE_KEY = 'knez_playground_buffer';
 const MAX_LINES = 200;
 const MAX_CHUNK_LENGTH = 500;
@@ -30,7 +32,7 @@ function saveAll(data: Record<string, StoredOutput>) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (e) {
-    console.warn('[terminalStorage] Failed to save buffer (quota exceeded?), clearing', e);
+    logger.warn('playground', 'Failed to save buffer (quota exceeded?), clearing', { error: String(e) });
     localStorage.removeItem(STORAGE_KEY);
   }
 }

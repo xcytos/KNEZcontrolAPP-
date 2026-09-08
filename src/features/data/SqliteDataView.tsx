@@ -4,6 +4,7 @@ import { sqliteService } from '../../services/data/DatabaseService';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { open } from '@tauri-apps/plugin-dialog';
 import { formatDateTime } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 type TaqwinTable = 'sessions' | 'memories' | 'checkpoints';
 
@@ -54,7 +55,7 @@ export const SqliteDataView: React.FC = () => {
 
       setDbPath(sqliteService.getDatabasePath());
     } catch (err) {
-      console.error('[SqliteDataView] Failed to load stats:', err);
+      logger.error('sqlite', 'Failed to load stats', { error: String(err) });
       setError('Failed to load statistics. Database may not exist or be inaccessible.');
       setDbPath(sqliteService.getDatabasePath());
     }
@@ -80,7 +81,7 @@ export const SqliteDataView: React.FC = () => {
         }
       }
     } catch (err) {
-      console.error('[SqliteDataView] File picker error:', err);
+      logger.error('sqlite', 'File picker error', { error: String(err) });
       setError('Failed to open file picker');
     }
   };
@@ -114,7 +115,7 @@ export const SqliteDataView: React.FC = () => {
 
       setData(records);
     } catch (err: any) {
-      console.error(`[SqliteDataView] Failed to load ${table}:`, err);
+      logger.error('sqlite', 'Failed to load table data', { table, error: String(err?.message || err) });
       setError(err?.message || `Failed to load ${table} data`);
       setData([]);
     } finally {

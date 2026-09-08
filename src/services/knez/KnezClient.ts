@@ -187,68 +187,68 @@ export class KnezClient {
   // Playground methods
   async createSession(config: any): Promise<void> {
     // Implementation for creating playground sessions
-    console.log('Creating playground session:', config);
+    logger.info('playground', 'Creating playground session', { config });
   }
 
   async updateSession(sessionId: string, updates: any): Promise<void> {
     // Implementation for updating playground sessions
-    console.log('Updating playground session:', sessionId, updates);
+    logger.info('playground', 'Updating playground session', { sessionId, updates });
   }
 
 
 
   onStreamData(streamId: string, _callback: (data: any) => void): void {
     // Implementation for stream data callbacks
-    console.log('Setting stream data callback for:', streamId);
+    logger.debug('playground', 'Setting stream data callback', { streamId });
   }
 
   async getMemoryContext(sessionId: string): Promise<any> {
     // Implementation for getting memory context
-    console.log('Getting memory context for session:', sessionId);
+    logger.debug('playground', 'Getting memory context', { sessionId });
     return {};
   }
 
   async setMemoryContext(sessionId: string, context: any): Promise<void> {
     // Implementation for setting memory context
-    console.log('Setting memory context for session:', sessionId, context);
+    logger.debug('playground', 'Setting memory context', { sessionId, contextLength: context?.length });
   }
 
   async searchMemory(query: string, sessionId?: string): Promise<any[]> {
     // Implementation for searching memory
-    console.log('Searching memory:', query, sessionId);
+    logger.debug('playground', 'Searching memory', { query, sessionId });
     return [];
   }
 
   async storeMemory(data: any, sessionId?: string): Promise<string> {
     // Implementation for storing memory
-    console.log('Storing memory:', data, sessionId);
+    logger.debug('playground', 'Storing memory', { sessionId, dataKeys: Object.keys(data || {}) });
     return 'memory-id-' + Date.now();
   }
 
   async deleteMemory(memoryId: string): Promise<void> {
     // Implementation for deleting memory
-    console.log('Deleting memory:', memoryId);
+    logger.debug('playground', 'Deleting memory', { memoryId });
   }
 
   async listMcpServers(): Promise<any[]> {
     // Implementation for listing MCP servers
-    console.log('Listing MCP servers');
+    logger.debug('mcp', 'Listing MCP servers');
     return [];
   }
 
   async connectMcpServer(serverId: string, config: any): Promise<void> {
     // Implementation for connecting MCP servers
-    console.log('Connecting MCP server:', serverId, config);
+    logger.debug('mcp', 'Connecting MCP server', { serverId, configKeys: Object.keys(config || {}) });
   }
 
   async disconnectMcpServer(serverId: string): Promise<void> {
     // Implementation for disconnecting MCP servers
-    console.log('Disconnecting MCP server:', serverId);
+    logger.debug('mcp', 'Disconnecting MCP server', { serverId });
   }
 
   async executeMcpTool(serverId: string, tool: string, args: any): Promise<any> {
     // Implementation for executing MCP tools
-    console.log('Executing MCP tool:', serverId, tool, args);
+    logger.debug('mcp', 'Executing MCP tool', { serverId, tool, argsKeys: Object.keys(args || {}) });
     return {};
   }
 
@@ -1145,7 +1145,7 @@ export class KnezClient {
     sessionId: string,
     options?: { signal?: AbortSignal; onMeta?: (meta: { model?: string; totalTokens?: number }) => void; model?: string }
   ): AsyncGenerator<string, void, void> {
-    console.log('[KnezClient] chatCompletionsStream called', { sessionId, messageCount: messages.length });
+    logger.debug('chat', 'chatCompletionsStream called', { sessionId, messageCount: messages.length });
     if (sessionId.startsWith("test-session-")) {
       const lastUser = [...messages].reverse().find(m => m.role === "user")?.content ?? "";
       if (lastUser.includes("[FAIL_ONCE]")) {
@@ -1158,7 +1158,7 @@ export class KnezClient {
     }
 
     const url = `${this.baseUrl()}/v1/chat/completions`;
-    console.log('[KnezClient] Request URL:', url);
+    logger.debug('chat', 'Request URL', { url });
     const payload: ChatCompletionsRequest = {
       messages,
       stream: true,

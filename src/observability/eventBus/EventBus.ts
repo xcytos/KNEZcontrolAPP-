@@ -9,6 +9,7 @@
 
 import { SystemEvent } from './EventSchema';
 import { NodeIds } from '../NodeRegistry';
+import { logger } from '../../services/utils/LogService';
 
 type EventCallback = (event: SystemEvent) => void;
 type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -43,7 +44,7 @@ export class EventBus {
     }
 
     this.state = 'connecting';
-    console.log('[EventBus] Connecting to', this.config.wsUrl);
+    logger.info('runtime', 'Connecting to WebSocket', { url: this.config.wsUrl });
 
     try {
       this.ws = new WebSocket(this.config.wsUrl);
@@ -51,7 +52,7 @@ export class EventBus {
       this.ws.onopen = () => {
         this.state = 'connected';
         this.reconnectAttempts = 0;
-        console.log('[EventBus] websocket_connected');
+        logger.info('runtime', 'websocket_connected');
         
         // Emit connection event
         this.emit({
@@ -75,25 +76,25 @@ export class EventBus {
           const data = JSON.parse(event.data);
           this.handleIncomingEvent(data as SystemEvent);
         } catch (error) {
-          console.error('[EventBus] Failed to parse event:', error);
+          logger.error('runtime', 'Failed to parse event', { error: String(error) });
         }
       };
 
       this.ws.onerror = (error) => {
         this.state = 'error';
-        console.error('[EventBus] WebSocket error:', error);
+        logger.error('runtime', 'WebSocket error', { error: String(error) });
         this.handleReconnect();
       };
 
       this.ws.onclose = () => {
         this.state = 'disconnected';
-        console.log('[EventBus] WebSocket closed');
+        logger.info('runtime', 'WebSocket closed');
         this.handleReconnect();
       };
 
     } catch (error) {
       this.state = 'error';
-      console.error('[EventBus] Connection failed:', error);
+      logger.error('runtime', 'Connection failed', { error: String(error) });
       this.handleReconnect();
     }
   }
@@ -160,7 +161,7 @@ export class EventBus {
       try {
         this.ws.send(JSON.stringify(event));
       } catch (error) {
-        console.error('[EventBus] Failed to send event:', error);
+        logger.error('runtime', 'Failed to send event', { error: String(error) });
         this.queueEvent(event);
       }
     } else {
@@ -173,7 +174,7 @@ export class EventBus {
    * Handle incoming event from WebSocket
    */
   private handleIncomingEvent(event: SystemEvent): void {
-    console.log('[EventBus] event_stream_active:', event.event_type);
+    logger.debug('runtime', 'event_stream_active', { event_type: event.event_type });
     this.notifySubscribers(event);
   }
 
@@ -187,7 +188,7 @@ export class EventBus {
         try {
           callback(event);
         } catch (error) {
-          console.error('[EventBus] Subscriber error:', error);
+          logger.error('runtime', 'Subscriber error', { error: String(error) });
         }
       });
     }
@@ -199,7 +200,7 @@ export class EventBus {
         try {
           callback(event);
         } catch (error) {
-          console.error('[EventBus] Wildcard subscriber error:', error);
+          logger.error('runtime', 'Wildcard subscriber error', { error: String(error) });
         }
       });
     }
@@ -210,7 +211,7 @@ export class EventBus {
    */
   private queueEvent(event: SystemEvent): void {
     this.eventQueue.push(event);
-    console.log('[EventBus] Event queued:', event.event_id);
+    logger.debug('runtime', 'Event queued', { event_id: event.event_id });
   }
 
   /**
@@ -229,7 +230,7 @@ export class EventBus {
         try {
           this.ws.send(JSON.stringify(event));
         } catch (error) {
-          console.error('[EventBus] Failed to send queued event:', error);
+          logger.error('runtime', 'Failed to send queued event', { error: String(error) });
           this.queueEvent(event); // Re-queue
           break;
         }
@@ -244,7 +245,7 @@ export class EventBus {
    */
   private handleReconnect(): void {
     if (this.reconnectAttempts >= this.config.maxReconnectAttempts) {
-      console.error('[EventBus] Max reconnection attempts reached');
+      logger.error('runtime', 'Max reconnection attempts reached');
       return;
     }
 
@@ -253,7 +254,7 @@ export class EventBus {
     }
 
     this.reconnectAttempts++;
-    console.log(`[EventBus] Reconnecting in ${this.config.reconnectInterval}ms (attempt ${this.reconnectAttempts})`);
+    logger.debug('runtime', 'Reconnecting', { interval: this.config.reconnectInterval, attempt: this.reconnectAttempts });
 
     this.reconnectTimer = setTimeout(() => {
       this.connect();

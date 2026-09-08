@@ -4,6 +4,7 @@ import { postgresService, OrmDocument } from '../../services/data/DatabaseServic
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { ensurePostgresConnection } from '../../services/data/PostgresConnectionManager';
 import { formatDateTime } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 interface HealthStatus {
   connected: boolean;
@@ -54,7 +55,7 @@ export const PostgresDataView: React.FC = () => {
         });
       }
     } catch (err: any) {
-      console.error('[PostgresDataView] Connection error:', err);
+      logger.error('postgres', 'Connection error', { error: String(err) });
       setError(err?.message || 'Failed to initialize connection');
       setHealth({
         connected: false,
@@ -73,7 +74,7 @@ export const PostgresDataView: React.FC = () => {
       const docs = await postgresService.listDocuments(100);
       setDocuments(docs);
     } catch (err: any) {
-      console.error('[PostgresDataView] Failed to load documents:', err);
+      logger.error('postgres', 'Failed to load documents', { error: String(err) });
       setError(err?.message || 'Failed to load documents from PostgreSQL');
     } finally {
       setLoading(false);
@@ -92,7 +93,7 @@ export const PostgresDataView: React.FC = () => {
       const docs = await postgresService.searchDocuments(searchQuery, 50);
       setDocuments(docs);
     } catch (err: any) {
-      console.error('[PostgresDataView] Search failed:', err);
+      logger.error('postgres', 'Search failed', { error: String(err) });
       setError(err?.message || 'Search failed');
     } finally {
       setLoading(false);

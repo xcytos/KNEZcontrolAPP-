@@ -1,5 +1,6 @@
 import { AgentStatus, AgentInstallProgress } from '../../domain/AgentTypes';
 import { getAllAgents, getAgentById } from '../../playgrounds/AgentRegistry';
+import { logger } from '../utils/LogService';
 
 const isWindows = navigator.userAgent.includes('Windows');
 
@@ -32,19 +33,19 @@ class AgentInstallationService {
   private async detectViaShell(agentId: string): Promise<boolean> {
     const agent = getAgentById(agentId);
     if (!agent) {
-      console.log(`[AgentInstallationService] detectViaShell: agent ${agentId} not found in registry`);
+      logger.debug('playground', 'detectViaShell: agent not found in registry', { agentId });
       return false;
     }
 
     const name = agent.detectionCommand[0];
-    console.log(`[AgentInstallationService] detectViaShell: starting detection for ${agentId} (${agent.name}), binary="${name}"`);
+    logger.debug('playground', 'detectViaShell: starting detection', { agentId, name: agent.name, binary: name });
 
     try {
       const { Command } = await import('@tauri-apps/plugin-shell');
 
       // 1. If agent has a known absolute path, check it via shell
       if (agent.detectionPath) {
-        console.log(`[AgentInstallationService] detectViaShell: tier 1 - checking detectionPath: ${agent.detectionPath}`);
+        logger.debug('playground', 'detectViaShell: tier 1 - checking detectionPath', { agentId, detectionPath: agent.detectionPath });
         try {
           let pathResult;
           if (isWindows) {
@@ -53,21 +54,21 @@ class AgentInstallationService {
           } else {
             pathResult = await Command.create(scopeName('which'), ['-f', agent.detectionPath]).execute();
           }
-          console.log(`[AgentInstallationService] detectViaShell: tier 1 result - code=${pathResult.code}, stdout="${pathResult.stdout?.trim()}", stderr="${pathResult.stderr?.trim()}"`);
+          logger.debug('playground', 'detectViaShell: tier 1 result', { agentId, code: pathResult.code, stdout: pathResult.stdout?.trim(), stderr: pathResult.stderr?.trim() });
           if (pathResult.code === 0 && pathResult.stdout?.trim()) {
-            console.log(`[AgentInstallationService] detectViaShell: ${agentId} DETECTED via detectionPath`);
+            logger.debug('playground', 'detectViaShell: detected via detectionPath', { agentId });
             return true;
           }
-          console.log(`[AgentInstallationService] detectViaShell: tier 1 miss, falling through`);
+          logger.debug('playground', 'detectViaShell: tier 1 miss, falling through', { agentId });
         } catch (err) {
-          console.log(`[AgentInstallationService] detectViaShell: tier 1 threw:`, err);
+          logger.debug('playground', 'detectViaShell: tier 1 threw', { agentId, error: String(err) });
         }
       } else {
-        console.log(`[AgentInstallationService] detectViaShell: no detectionPath for ${agentId}, skipping tier 1`);
+        logger.debug('playground', 'detectViaShell: no detectionPath, skipping tier 1', { agentId });
       }
 
       // 2. Try PATH-based detection via `where` / `which`
-      console.log(`[AgentInstallationService] detectViaShell: tier 2 - checking PATH for "${name}"`);
+      logger.debug('playground', 'detectViaShell: tier 2 - checking PATH', { agentId, name });
       try {
         let result;
         if (isWindows) {
@@ -75,37 +76,37 @@ class AgentInstallationService {
         } else {
           result = await Command.create(scopeName('which'), [name]).execute();
         }
-        console.log(`[AgentInstallationService] detectViaShell: tier 2 result - code=${result.code}, stdout="${result.stdout?.trim()}", stderr="${result.stderr?.trim()}"`);
+        logger.debug('playground', 'detectViaShell: tier 2 result', { agentId, code: result.code, stdout: result.stdout?.trim(), stderr: result.stderr?.trim() });
         if (result.code === 0) {
-          console.log(`[AgentInstallationService] detectViaShell: ${agentId} DETECTED via PATH`);
+          logger.debug('playground', 'detectViaShell: detected via PATH', { agentId });
           return true;
         }
-        console.log(`[AgentInstallationService] detectViaShell: tier 2 miss, falling through`);
+        logger.debug('playground', 'detectViaShell: tier 2 miss, falling through', { agentId });
       } catch (err) {
-        console.log(`[AgentInstallationService] detectViaShell: tier 2 threw:`, err);
+        logger.debug('playground', 'detectViaShell: tier 2 threw', { agentId, error: String(err) });
       }
       
       // 3. Try `where <binary>.cmd` for npm shims on Windows
       if (isWindows && name) {
         const shimName = `${name}.cmd`;
-        console.log(`[AgentInstallationService] detectViaShell: tier 3 - checking npm shim: ${shimName}`);
+        logger.debug('playground', 'detectViaShell: tier 3 - checking npm shim', { agentId, shimName });
         try {
           const result = await Command.create(scopeName('cmd.exe'), ['/c', 'where', shimName]).execute();
-          console.log(`[AgentInstallationService] detectViaShell: tier 3 result - code=${result.code}, stdout="${result.stdout?.trim()}", stderr="${result.stderr?.trim()}"`);
+          logger.debug('playground', 'detectViaShell: tier 3 result', { agentId, code: result.code, stdout: result.stdout?.trim(), stderr: result.stderr?.trim() });
           if (result.code === 0) {
-            console.log(`[AgentInstallationService] detectViaShell: ${agentId} DETECTED via npm shim`);
+            logger.debug('playground', 'detectViaShell: detected via npm shim', { agentId });
             return true;
           }
-          console.log(`[AgentInstallationService] detectViaShell: tier 3 miss`);
+          logger.debug('playground', 'detectViaShell: tier 3 miss', { agentId });
         } catch (err) {
-          console.log(`[AgentInstallationService] detectViaShell: tier 3 threw:`, err);
+          logger.debug('playground', 'detectViaShell: tier 3 threw', { agentId, error: String(err) });
         }
       }
 
-      console.log(`[AgentInstallationService] detectViaShell: ${agentId} NOT DETECTED after all tiers`);
+      logger.debug('playground', 'detectViaShell: not detected after all tiers', { agentId });
       return false;
     } catch (err) {
-      console.log(`[AgentInstallationService] detectViaShell: outer catch - `, err);
+      logger.debug('playground', 'detectViaShell: outer catch', { agentId, error: String(err) });
       return false;
     }
   }
@@ -113,20 +114,20 @@ class AgentInstallationService {
   async detectAgent(agentId: string): Promise<boolean> {
     const agent = getAgentById(agentId);
     if (!agent) {
-      console.log(`[AgentInstallationService] detectAgent: ${agentId} NOT FOUND in registry`);
+      logger.debug('playground', 'detectAgent: not found in registry', { agentId });
       return false;
     }
 
     const cached = this.statusCache.get(agentId);
     if (cached && Date.now() - cached.lastCheck < 30000) {
-      console.log(`[AgentInstallationService] detectAgent: ${agentId} cache HIT (age=${Date.now() - cached.lastCheck}ms, detected=${cached.detected})`);
+      logger.debug('playground', 'detectAgent: cache HIT', { agentId, age: Date.now() - cached.lastCheck, detected: cached.detected });
       return cached.detected;
     }
-    console.log(`[AgentInstallationService] detectAgent: ${agentId} cache MISS, running detectViaShell`);
+    logger.debug('playground', 'detectAgent: cache MISS, running detectViaShell', { agentId });
 
     const detected = await this.detectViaShell(agentId);
 
-    console.log(`[AgentInstallationService] detectAgent: ${agentId} → ${detected}`);
+    logger.debug('playground', 'detectAgent: result', { agentId, detected });
     this.statusCache.set(agentId, {
       id: agentId,
       installed: detected,
@@ -140,7 +141,7 @@ class AgentInstallationService {
   async getAgentStatus(agentId: string): Promise<AgentStatus> {
     await this.detectAgent(agentId);
     const status = this.statusCache.get(agentId);
-    console.log(`[AgentInstallationService] getAgentStatus: ${agentId} →`, status);
+    logger.debug('playground', 'getAgentStatus', { agentId, status });
     return status || {
       id: agentId,
       installed: false,
@@ -151,7 +152,7 @@ class AgentInstallationService {
 
   async detectAllAgents(): Promise<Map<string, boolean>> {
     if (this.scanInProgress) {
-      console.log(`[AgentInstallationService] detectAllAgents: scan already in progress, waiting...`);
+      logger.debug('playground', 'detectAllAgents: scan already in progress, waiting');
       await new Promise<void>(resolve => {
         const check = () => {
           if (!this.scanInProgress) resolve();
@@ -164,13 +165,13 @@ class AgentInstallationService {
         const status = this.statusCache.get(agent.id);
         results.set(agent.id, status?.detected ?? false);
       }
-      console.log(`[AgentInstallationService] detectAllAgents: returned cached results (${results.size} agents)`);
+      logger.debug('playground', 'detectAllAgents: returned cached results', { count: results.size });
       return results;
     }
 
     this.scanInProgress = true;
     const results = new Map<string, boolean>();
-    console.log(`[AgentInstallationService] detectAllAgents: scanning ${getAllAgents().length} agents...`);
+    logger.debug('playground', 'detectAllAgents: scanning', { count: getAllAgents().length });
 
     const agents = getAllAgents();
     await Promise.allSettled(
@@ -181,7 +182,7 @@ class AgentInstallationService {
     );
 
     this.scanInProgress = false;
-    console.log(`[AgentInstallationService] detectAllAgents: scan complete. Results:`, Object.fromEntries(results));
+    logger.debug('playground', 'detectAllAgents: scan complete', { results: Object.fromEntries(results) });
     return results;
   }
 
@@ -215,7 +216,7 @@ class AgentInstallationService {
       const installBin = isWindows ? `${rawBin}.cmd` : rawBin;
       const installScope = scopeName(installBin);
 
-      console.log(`[AgentInstallationService] installAgent: cmd="${rawBin}" → scope="${installScope}"`);
+      logger.debug('playground', 'installAgent: cmd mapped', { agentId, rawBin, installScope });
 
       onProgress?.({
         agentId,
@@ -226,7 +227,7 @@ class AgentInstallationService {
 
       const result = await Command.create(installScope, agent.installCommand.slice(1)).execute();
 
-      console.log(`[AgentInstallationService] installAgent: result code=${result.code}, stderr="${result.stderr?.trim()}"`);
+      logger.debug('playground', 'installAgent: result', { agentId, code: result.code, stderr: result.stderr?.trim() });
 
       if (result.code === 0) {
         onProgress?.({
@@ -237,7 +238,7 @@ class AgentInstallationService {
         });
 
         const detected = await this.detectAgent(agentId);
-        console.log(`[AgentInstallationService] installAgent: verification detectAgent returned ${detected}`);
+        logger.debug('playground', 'installAgent: verification result', { agentId, detected });
 
         if (detected) {
           onProgress?.({
@@ -266,7 +267,7 @@ class AgentInstallationService {
       });
       return false;
     } catch (error) {
-      console.log(`[AgentInstallationService] installAgent: caught -`, error);
+      logger.debug('playground', 'installAgent: caught', { agentId, error: String(error) });
       onProgress?.({
         agentId,
         phase: 'error',
@@ -281,17 +282,17 @@ class AgentInstallationService {
     const agent = getAgentById(agentId);
     if (!agent) throw new Error(`Agent ${agentId} not found`);
     const cmd = [...agent.launchCommand, ...(agent.launchArgs || [])];
-    console.log(`[AgentInstallationService] getLaunchCommand: ${agentId} → ${cmd.join(' ')}`);
+    logger.debug('playground', 'getLaunchCommand', { agentId, cmd: cmd.join(' ') });
     return cmd;
   }
 
   clearCache(): void {
-    console.log(`[AgentInstallationService] clearCache: clearing ${this.statusCache.size} entries`);
+    logger.debug('playground', 'clearCache', { entries: this.statusCache.size });
     this.statusCache.clear();
   }
 
   invalidateAgent(agentId: string): void {
-    console.log(`[AgentInstallationService] invalidateAgent: ${agentId}`);
+    logger.debug('playground', 'invalidateAgent', { agentId });
     this.statusCache.delete(agentId);
   }
 }

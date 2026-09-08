@@ -5,6 +5,7 @@ import { TAQWIN_DB_PATH } from '../../config/taqwinConfig';
 import { ViewManager } from '../viewer/ViewManager';
 import { getSessionStatusIcon, getSessionStatusColor } from '../../utils/status';
 import { getTimeAgo } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 interface ActiveSessionsPanelProps {
   currentSessionId?: string;
@@ -92,7 +93,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
         setMonitoredSessions(new Set(activeSessions));
       }
     } catch (err) {
-      console.error('[ActiveSessionsPanel] Error loading sessions:', err);
+      logger.error('activity_panel', 'Error loading sessions', { error: String(err) });
       setError(err instanceof Error ? err.message : 'Failed to load sessions');
     }
   };
@@ -179,7 +180,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
             });
           }
         } catch (err) {
-          console.error(`[ActiveSessionsPanel] Error loading activity for ${sessionId}:`, err);
+          logger.error('activity_panel', 'Error loading activity for session', { sessionId, error: String(err) });
         }
       }
       
@@ -188,7 +189,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
       
       setActivityFeed(allEvents.slice(0, 50)); // Keep last 50 events
     } catch (err) {
-      console.error('[ActiveSessionsPanel] Error loading activity feed:', err);
+      logger.error('activity_panel', 'Error loading activity feed', { error: String(err) });
     } finally {
       setLoadingActivity(false);
     }
@@ -388,7 +389,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                   <div
                     key={sessionId}
                     onClick={() => {
-                      console.log('[ActiveSessionsPanel] Session clicked:', sessionId, session.project_id);
+                      logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
                       setClickedId(sessionId);
                       onSessionClick?.(sessionId, session.project_id);
                     }}

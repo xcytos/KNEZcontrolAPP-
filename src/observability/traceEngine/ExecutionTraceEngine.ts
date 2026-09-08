@@ -12,6 +12,7 @@
 
 import { SystemEvent, TraceMetadata, ExecutionFlow, NodeState, EdgeState } from '../eventBus/EventSchema';
 import { getEventBus } from '../eventBus/EventBus';
+import { logger } from '../../services/utils/LogService';
 
 type Phase = 'IDLE' | 'SENDING' | 'THINKING' | 'STREAMING' | 'FINALIZING' | 'DONE';
 
@@ -54,7 +55,7 @@ export class ExecutionTraceEngine {
     // Single-flight request control
     if (this.activeRequests.has(sessionId)) {
       const existingTraceId = this.activeRequests.get(sessionId)!;
-      console.warn(`[TraceEngine] Duplicate request rejected for session ${sessionId}, existing trace ${existingTraceId}`);
+      logger.warn('relationship', 'Duplicate request rejected', { sessionId, existingTraceId });
       return existingTraceId;
     }
 
@@ -87,7 +88,7 @@ export class ExecutionTraceEngine {
     };
     this.executions.set(traceId, execution);
 
-    console.log(`[TraceEngine] trace_id generated: ${traceId}`);
+    logger.debug('relationship', 'trace_id generated', { traceId });
     
     // Emit trace start event
     this.eventBus.emit({
@@ -308,7 +309,7 @@ export class ExecutionTraceEngine {
     const execution = this.executions.get(traceId);
     
     if (!metadata || !execution) {
-      console.warn(`[TraceEngine] Trace ${traceId} not found`);
+      logger.warn('relationship', 'Trace not found', { traceId });
       return;
     }
 
@@ -354,7 +355,7 @@ export class ExecutionTraceEngine {
       status: success ? 'success' : 'failed'
     });
 
-    console.log(`[TraceEngine] Trace ${traceId} completed: ${metadata.status} (${metadata.total_latency_ms}ms)`);
+    logger.debug('relationship', 'Trace completed', { traceId, status: metadata.status, latency: metadata.total_latency_ms });
   }
 
   /**
@@ -384,7 +385,7 @@ export class ExecutionTraceEngine {
       failure_point: execution.failure_point
     };
 
-    console.log(`[TraceEngine] Trace ${traceId} compressed`);
+    logger.debug('relationship', 'Trace compressed', { traceId });
   }
 
   /**
@@ -398,7 +399,7 @@ export class ExecutionTraceEngine {
     const hash = this.simpleHash(traceId);
     (metadata as any).index_hash = hash;
 
-    console.log(`[TraceEngine] Trace ${traceId} indexed with hash ${hash}`);
+    logger.debug('relationship', 'Trace indexed', { traceId, hash });
   }
 
   /**
@@ -473,7 +474,7 @@ export class ExecutionTraceEngine {
     toDelete.forEach(traceId => {
       this.traces.delete(traceId);
       this.executions.delete(traceId);
-      console.log(`[TraceEngine] Cleaned up trace ${traceId}`);
+      logger.debug('relationship', 'Cleaned up trace', { traceId });
     });
   }
 

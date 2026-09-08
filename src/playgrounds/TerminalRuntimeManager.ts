@@ -1,5 +1,6 @@
 import { PTYHandle, PTYConfig, getPTYService } from './runtime/PTYService';
 import { BaseDirectory, readTextFile, writeTextFile, exists, mkdir } from '@tauri-apps/plugin-fs';
+import { logger } from '../services/utils/LogService';
 
 export interface TerminalSession {
   id: string;
@@ -18,12 +19,12 @@ export class TerminalRuntimeManager {
   private eventListeners: Map<string, Function[]> = new Map();
 
   constructor() {
-    console.log('[TerminalRuntimeManager] Initialized');
+    logger.debug('playground', 'TerminalRuntimeManager initialized');
   }
 
   // Terminal lifecycle
   async createTerminal(sessionId: string, config: PTYConfig): Promise<TerminalSession> {
-    console.log(`[TerminalRuntimeManager] Creating terminal session: ${sessionId}`);
+    logger.debug('playground', 'Creating terminal session', { sessionId });
     
     const ptyService = getPTYService();
     
@@ -35,7 +36,7 @@ export class TerminalRuntimeManager {
 
     for (const shell of shells) {
       try {
-        console.log(`[TerminalRuntimeManager] Attempting to spawn shell: ${shell}`);
+        logger.debug('playground', 'Attempting to spawn shell', { shell });
         // Ensure we have a default TERM variable for TUI support
         const env = {
           TERM: 'xterm-256color',
@@ -49,17 +50,17 @@ export class TerminalRuntimeManager {
           shell
         });
         selectedShell = shell;
-        console.log(`[TerminalRuntimeManager] Successfully spawned shell: ${shell} with PID: ${pty.processId}`);
+        logger.debug('playground', 'Successfully spawned shell', { shell, pid: pty.processId });
         break;
       } catch (error) {
         lastError = error;
-        console.warn(`[TerminalRuntimeManager] Failed to spawn ${shell}:`, error);
+        logger.warn('playground', 'Failed to spawn shell', { shell, error: String(error) });
       }
     }
 
     if (!pty) {
       const errorMsg = `Failed to spawn any shell. Last error: ${lastError}`;
-      console.error('[TerminalRuntimeManager]', errorMsg);
+      logger.error('playground', 'Failed to spawn any shell', { error: errorMsg });
       throw new Error(errorMsg);
     }
 
@@ -79,12 +80,12 @@ export class TerminalRuntimeManager {
 
     this.emit('terminalCreated', { sessionId, session });
 
-    console.log(`[TerminalRuntimeManager] Terminal session created: ${sessionId} (PID: ${pty.processId})`);
+    logger.debug('playground', 'Terminal session created', { sessionId, pid: pty.processId });
     return session;
   }
 
   async createOpenCodeTerminal(sessionId: string, config: PTYConfig): Promise<TerminalSession> {
-    console.log(`[TerminalRuntimeManager] Creating OpenCode terminal session: ${sessionId}`);
+    logger.debug('playground', 'Creating OpenCode terminal session', { sessionId });
     
     // Ensure MCP servers are synced before spawning
     await this.ensureOpenCodeMcpConfig();
@@ -105,7 +106,7 @@ export class TerminalRuntimeManager {
 
     for (const shell of opencodeCandidates) {
       try {
-        console.log(`[TerminalRuntimeManager] Attempting to spawn OpenCode: ${shell}`);
+        logger.debug('playground', 'Attempting to spawn OpenCode', { shell });
         // Ensure we have a default TERM variable for TUI support
         const env = {
           TERM: 'xterm-256color',
@@ -119,17 +120,17 @@ export class TerminalRuntimeManager {
           shell
         });
         selectedShell = shell;
-        console.log(`[TerminalRuntimeManager] Successfully spawned OpenCode with PID: ${pty.processId}`);
+        logger.debug('playground', 'Successfully spawned OpenCode', { pid: pty.processId });
         break;
       } catch (error) {
         lastError = error;
-        console.warn(`[TerminalRuntimeManager] Failed to spawn OpenCode via ${shell}:`, error);
+        logger.warn('playground', 'Failed to spawn OpenCode via shell', { shell, error: String(error) });
       }
     }
 
     if (!pty) {
       const errorMsg = `Failed to spawn OpenCode. Last error: ${lastError}`;
-      console.error('[TerminalRuntimeManager]', errorMsg);
+      logger.error('playground', 'Failed to spawn OpenCode', { error: errorMsg });
       throw new Error(errorMsg);
     }
 
@@ -149,12 +150,12 @@ export class TerminalRuntimeManager {
 
     this.emit('terminalCreated', { sessionId, session });
 
-    console.log(`[TerminalRuntimeManager] OpenCode session created: ${sessionId} (PID: ${pty.processId})`);
+    logger.debug('playground', 'OpenCode session created', { sessionId, pid: pty.processId });
     return session;
   }
 
   async destroyTerminal(sessionId: string): Promise<void> {
-    console.log(`[TerminalRuntimeManager] Destroying terminal session: ${sessionId}`);
+    logger.debug('playground', 'Destroying terminal session', { sessionId });
     
     const session = this.sessions.get(sessionId);
     if (!session) {
@@ -166,16 +167,16 @@ export class TerminalRuntimeManager {
       try {
         await pty.destroy();
         this.ptyHandles.delete(session.ptyId);
-        console.log(`[TerminalRuntimeManager] PTY destroyed: ${session.ptyId}`);
+        logger.debug('playground', 'PTY destroyed', { ptyId: session.ptyId });
       } catch (error) {
-        console.error(`[TerminalRuntimeManager] Failed to destroy PTY ${session.ptyId}:`, error);
+        logger.error('playground', 'Failed to destroy PTY', { ptyId: session.ptyId, error: String(error) });
       }
     }
 
     this.sessions.delete(sessionId);
     this.emit('terminalDestroyed', { sessionId });
 
-    console.log(`[TerminalRuntimeManager] Terminal session destroyed: ${sessionId}`);
+    logger.debug('playground', 'Terminal session destroyed', { sessionId });
   }
 
   getTerminal(sessionId: string): TerminalSession | undefined {
@@ -210,9 +211,9 @@ export class TerminalRuntimeManager {
       await pty.resize(cols, rows);
       session.lastActivity = new Date();
       this.emit('terminalResized', { sessionId, cols, rows });
-      console.log(`[TerminalRuntimeManager] Terminal resized: ${sessionId} to ${cols}x${rows}`);
+      logger.debug('playground', 'Terminal resized', { sessionId, cols, rows });
     } catch (error) {
-      console.error(`[TerminalRuntimeManager] Failed to resize terminal ${sessionId}:`, error);
+      logger.error('playground', 'Failed to resize terminal', { sessionId, error: String(error) });
       throw error;
     }
   }
@@ -231,9 +232,9 @@ export class TerminalRuntimeManager {
     try {
       await pty.write(data);
       session.lastActivity = new Date();
-      console.log(`[TerminalRuntimeManager] Data written to terminal ${sessionId}: ${data.length} bytes`);
+      logger.debug('playground', 'Data written to terminal', { sessionId, bytes: data.length });
     } catch (error) {
-      console.error(`[TerminalRuntimeManager] Failed to write to terminal ${sessionId}:`, error);
+      logger.error('playground', 'Failed to write to terminal', { sessionId, error: String(error) });
       throw error;
     }
   }
@@ -277,14 +278,14 @@ export class TerminalRuntimeManager {
         try {
           listener(data);
         } catch (error) {
-          console.error(`Error in TerminalRuntimeManager event listener for ${event}:`, error);
+          logger.error('playground', 'Error in TerminalRuntimeManager event listener', { event, error: String(error) });
         }
       });
     }
   }
 
   async createAgentTerminal(sessionId: string, config: PTYConfig & { agentLaunchCommand: string[] }): Promise<TerminalSession> {
-    console.log(`[TerminalRuntimeManager] Creating agent terminal session: ${sessionId}`);
+    logger.debug('playground', 'Creating agent terminal session', { sessionId });
 
     const ptyService = getPTYService();
     const [rawShell, ...rawArgs] = config.agentLaunchCommand;
@@ -303,7 +304,7 @@ export class TerminalRuntimeManager {
 
     for (const attempt of attempts) {
       try {
-        console.log(`[TerminalRuntimeManager] Attempting to spawn agent via: ${attempt.shell} ${attempt.args.join(' ')}`);
+        logger.debug('playground', 'Attempting to spawn agent via', { shell: attempt.shell, args: attempt.args.join(' ') });
         const env = {
           TERM: 'xterm-256color',
           COLORTERM: 'truecolor',
@@ -316,17 +317,17 @@ export class TerminalRuntimeManager {
           shell: attempt.shell,
           args: attempt.args,
         });
-        console.log(`[TerminalRuntimeManager] Successfully spawned agent with PID: ${pty.processId}`);
+        logger.debug('playground', 'Successfully spawned agent', { pid: pty.processId });
         break;
       } catch (error) {
         lastError = error;
-        console.warn(`[TerminalRuntimeManager] Failed to spawn agent via ${attempt.shell}:`, error);
+        logger.warn('playground', 'Failed to spawn agent via shell', { shell: attempt.shell, error: String(error) });
       }
     }
 
     if (!pty) {
       const errorMsg = `Failed to spawn agent. Last error: ${lastError}`;
-      console.error('[TerminalRuntimeManager]', errorMsg);
+      logger.error('playground', 'Failed to spawn agent', { error: errorMsg });
       throw new Error(errorMsg);
     }
 
@@ -346,17 +347,17 @@ export class TerminalRuntimeManager {
 
     this.emit('terminalCreated', { sessionId, session });
 
-    console.log(`[TerminalRuntimeManager] Agent session created: ${sessionId} (PID: ${pty.processId})`);
+    logger.debug('playground', 'Agent session created', { sessionId, pid: pty.processId });
     return session;
   }
 
   // Cleanup
   async shutdown(): Promise<void> {
-    console.log('[TerminalRuntimeManager] Shutting down all terminals');
+    logger.debug('playground', 'Shutting down all terminals');
     
     const destroyPromises = Array.from(this.sessions.keys()).map(sessionId => 
       this.destroyTerminal(sessionId).catch(error => 
-        console.error(`Failed to destroy terminal ${sessionId}:`, error)
+        logger.error('playground', 'Failed to destroy terminal', { sessionId, error: String(error) })
       )
     );
 
@@ -366,7 +367,7 @@ export class TerminalRuntimeManager {
     this.ptyHandles.clear();
     this.eventListeners.clear();
     
-    console.log('[TerminalRuntimeManager] Shutdown complete');
+    logger.debug('playground', 'Shutdown complete');
   }
 
   /**
@@ -375,14 +376,14 @@ export class TerminalRuntimeManager {
    */
   private async ensureOpenCodeMcpConfig() {
     try {
-      console.log('[TerminalRuntimeManager] Synchronizing MCP config to OpenCode...');
+      logger.debug('playground', 'Synchronizing MCP config to OpenCode');
       
       // 1. Load app's mcp config
       let appConfigRaw = '';
       try {
         appConfigRaw = await readTextFile('mcp.config.json', { baseDir: BaseDirectory.AppLocalData });
       } catch (e) {
-        console.warn('[TerminalRuntimeManager] No app mcp.config.json found to sync');
+        logger.warn('playground', 'No app mcp.config.json found to sync');
         return;
       }
       
@@ -399,7 +400,7 @@ export class TerminalRuntimeManager {
           await mkdir(opencodeConfigDir, { baseDir: BaseDirectory.Home, recursive: true });
         }
       } catch (e) {
-        console.error('[TerminalRuntimeManager] Failed to ensure opencode config dir:', e);
+        logger.error('playground', 'Failed to ensure opencode config dir', { error: String(e) });
       }
       
       // 3. Read existing opencode config
@@ -416,7 +417,7 @@ export class TerminalRuntimeManager {
         const raw = await readTextFile(opencodeConfigFile, { baseDir: BaseDirectory.Home });
         opencodeConfig = JSON.parse(raw);
       } catch (e) {
-        console.log('[TerminalRuntimeManager] Creating new opencode.json');
+        logger.debug('playground', 'Creating new opencode.json');
       }
       
       if (!opencodeConfig.mcp) opencodeConfig.mcp = {};
@@ -441,12 +442,12 @@ export class TerminalRuntimeManager {
       
       if (changed) {
         await writeTextFile(opencodeConfigFile, JSON.stringify(opencodeConfig, null, 2), { baseDir: BaseDirectory.Home });
-        console.log('[TerminalRuntimeManager] OpenCode MCP config synchronized successfully');
+        logger.debug('playground', 'OpenCode MCP config synchronized successfully');
       } else {
-        console.log('[TerminalRuntimeManager] No changes to sync to OpenCode');
+        logger.debug('playground', 'No changes to sync to OpenCode');
       }
     } catch (error) {
-      console.error('[TerminalRuntimeManager] Failed to sync OpenCode MCP config:', error);
+      logger.error('playground', 'Failed to sync OpenCode MCP config', { error: String(error) });
     }
   }
 }

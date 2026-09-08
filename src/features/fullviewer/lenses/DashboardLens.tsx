@@ -5,6 +5,7 @@ import { ActiveSessionsPanel } from '../../dashboard/ActiveSessionsPanel';
 import { RelationshipGraph } from '../../data/components/RelationshipGraph';
 import { useFullViewer } from '../FullViewerContext';
 import type { DashboardSubTab, SessionContext } from '../types';
+import { logger } from '../../../services/utils/LogService';
 
 export const DashboardLens: React.FC = () => {
   const {
@@ -49,7 +50,7 @@ export const DashboardLens: React.FC = () => {
           setGraphDocuments(documents);
         })
         .catch((err) => {
-          console.error('[DashboardLens] Failed to load graph data:', err);
+          logger.error('graph', 'Failed to load graph data', { error: String(err) });
           setGraphError(err instanceof Error ? err.message : 'Failed to load graph data');
         })
         .finally(() => setGraphLoading(false));

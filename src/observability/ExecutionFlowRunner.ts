@@ -8,6 +8,7 @@
 import { getEventBus } from './eventBus/EventBus';
 import { SystemEvent } from './eventBus/EventSchema';
 import { NodeIds, NodePaths, type NodeId } from './NodeRegistry';
+import { logger } from '../services/utils/LogService';
 
 export interface ExecutionFlow {
   id: string;
@@ -64,20 +65,20 @@ export class ExecutionFlowRunner {
    */
   async run(flowId: string, mode: 'live' | 'test' = 'test'): Promise<void> {
     if (this.isExecuting) {
-      console.warn('[ExecutionFlowRunner] Already executing a flow');
+      logger.warn('graph', 'Already executing a flow');
       return;
     }
 
     const flow = ExecutionFlows.find(f => f.id === flowId);
     if (!flow) {
-      console.error(`[ExecutionFlowRunner] Flow not found: ${flowId}`);
+      logger.error('graph', 'Flow not found', { flowId });
       return;
     }
 
     this.isExecuting = true;
     this.activeTraceId = this.generateUUID();
 
-    console.log(`[ExecutionFlowRunner] Starting flow: ${flow.name} (mode: ${mode})`);
+    logger.info('graph', 'Starting flow', { name: flow.name, mode });
 
     // STARTUP DELAY: Allow UI to subscribe before emitting events
     if (mode === 'test') {
@@ -214,7 +215,7 @@ export class ExecutionFlowRunner {
     this.isExecuting = false;
     this.activeTraceId = null;
 
-    console.log(`[ExecutionFlowRunner] Completed flow: ${flow.name}`);
+    logger.info('graph', 'Completed flow', { name: flow.name });
   }
 
   /**
@@ -244,7 +245,7 @@ export class ExecutionFlowRunner {
     this.isExecuting = false;
     this.activeTraceId = null;
 
-    console.log('[ExecutionFlowRunner] Flow execution stopped');
+    logger.info('graph', 'Flow execution stopped');
   }
 
   /**

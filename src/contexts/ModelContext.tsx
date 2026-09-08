@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ModelSelectionService, ModelInfo, ModelSelectionResponse } from '../services/models/ModelSelectionService';
 import { nineRouterService, RouterModel, RouterHealth } from '../services/router/NineRouterService';
+import { logger } from '../services/utils/LogService';
 
 interface ModelContextValue {
   availableModels: ModelInfo[];
@@ -40,7 +41,7 @@ export const ModelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectedModelId(data.preferred_model_id || null);
       setSelectionMode(data.selection_mode);
     } catch (error) {
-      console.error('[ModelContext] Failed to fetch models:', error);
+      logger.error('system', 'Failed to fetch models', { error: String(error) });
     } finally {
       setLoading(false);
     }
@@ -80,7 +81,7 @@ export const ModelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectionMode('manual');
       return data;
     } catch (error) {
-      console.error('[ModelContext] Model selection error:', error);
+      logger.error('system', 'Model selection error', { error: String(error) });
       throw error;
     }
   }, []);
@@ -92,7 +93,7 @@ export const ModelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSelectionMode('automatic');
       return data;
     } catch (error) {
-      console.error('[ModelContext] Clear selection error:', error);
+      logger.error('system', 'Clear selection error', { error: String(error) });
       throw error;
     }
   }, []);

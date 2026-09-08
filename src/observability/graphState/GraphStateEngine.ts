@@ -20,6 +20,7 @@
 import { NodeState, EdgeState, ExecutionFlow, SystemEvent } from '../eventBus/EventSchema';
 import { getEventBus } from '../eventBus/EventBus';
 import { NodeIds } from '../NodeRegistry';
+import { logger } from '../../services/utils/LogService';
 
 export class GraphStateEngine {
   private nodes: Map<string, NodeState> = new Map();
@@ -74,7 +75,7 @@ export class GraphStateEngine {
    */
   registerNode(node: NodeState): void {
     if (this.nodes.has(node.node_id)) {
-      console.warn(`[GraphState] Node ${node.node_id} already registered, updating`);
+      logger.warn('graph_state', 'Node already registered, updating', { nodeId: node.node_id });
     }
     this.nodes.set(node.node_id, node);
     
@@ -97,7 +98,7 @@ export class GraphStateEngine {
   registerEdge(edge: EdgeState): void {
     const edgeId = this.generateEdgeId(edge.from_node, edge.to_node);
     if (this.edges.has(edgeId)) {
-      console.warn(`[GraphState] Edge ${edgeId} already registered, updating`);
+      logger.warn('graph_state', 'Edge already registered, updating', { edgeId });
     }
     edge.edge_id = edgeId;
     this.edges.set(edgeId, edge);
@@ -120,7 +121,7 @@ export class GraphStateEngine {
    */
   registerTrace(trace: ExecutionFlow): void {
     if (this.traces.has(trace.trace_id)) {
-      console.warn(`[GraphState] Trace ${trace.trace_id} already registered, updating`);
+      logger.warn('graph_state', 'Trace already registered, updating', { traceId: trace.trace_id });
     }
     this.traces.set(trace.trace_id, trace);
     
@@ -175,7 +176,7 @@ export class GraphStateEngine {
   updateNodeState(nodeId: string, status: NodeState['status'], latencyMs?: number): void {
     const node = this.nodes.get(nodeId);
     if (!node) {
-      console.warn(`[GraphState] Node ${nodeId} not found`);
+      logger.warn('graph_state', 'Node not found', { nodeId });
       return;
     }
 
@@ -223,7 +224,7 @@ export class GraphStateEngine {
     const edgeId = this.generateEdgeId(fromNode, toNode);
     const edge = this.edges.get(edgeId);
     if (!edge) {
-      console.warn(`[GraphState] Edge ${edgeId} not found`);
+      logger.warn('graph_state', 'Edge not found', { edgeId });
       return;
     }
 
