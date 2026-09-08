@@ -4,6 +4,7 @@ import { knezClient } from '../../services/knez/KnezClient';
 import { nineRouterService } from '../../services/router/NineRouterService';
 import { useModel } from '../../contexts/ModelContext';
 import { ModelSelectionDropdown } from '../chat/components/ModelSelectionDropdown';
+import { formatTimeOnly } from '../../utils/datetime';
 
 interface Message {
   id: string;
@@ -266,7 +267,7 @@ TONE:
               <div className={`text-[10px] mt-1 ${
                 message.role === 'user' ? 'text-blue-200' : 'text-zinc-500'
               }`}>
-                {message.timestamp.toLocaleTimeString()}
+                {formatTimeOnly(message.timestamp)}
               </div>
             </div>
           </div>

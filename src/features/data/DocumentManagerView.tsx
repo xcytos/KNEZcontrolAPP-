@@ -17,6 +17,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { logger } from '../../services/utils/LogService';
+import { formatDateOnly } from '../../utils/datetime';
 
 interface Document {
   document_id: string;
@@ -252,7 +253,7 @@ export const DocumentManagerView: React.FC = () => {
                       )}
                       <div className="flex items-center gap-1.5">
                         <Calendar className="w-3 h-3" />
-                        <span>{new Date(doc.created_at).toLocaleDateString()}</span>
+                        <span>{formatDateOnly(doc.created_at)}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <FileText className="w-3 h-3" />
