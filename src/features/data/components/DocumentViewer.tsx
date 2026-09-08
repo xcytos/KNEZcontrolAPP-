@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Document } from './DocumentList';
 import { formatDateTime } from '../../../utils/datetime';
+import { colors, shadows } from '../../../design/tokens';
 
 interface DocumentViewerProps {
   document: Document;
@@ -54,7 +55,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   // formatDateTime imported from utils/datetime.ts
 
   return (
-    <div className="fixed inset-y-0 right-0 w-1/2 bg-zinc-900 border-l border-zinc-800 flex flex-col shadow-2xl z-40">
+    <div className={`fixed inset-y-0 right-0 w-1/2 ${colors.bg.secondary} border-l ${colors.border.default} flex flex-col ${shadows.xl} z-sidebar`}>
       {/* Header */}
       <div className="flex items-start justify-between p-6 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur-sm flex-shrink-0">
         <div className="flex-1 min-w-0 pr-4">

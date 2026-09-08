@@ -6,6 +6,7 @@ import { ViewManager } from '../viewer/ViewManager';
 import { getSessionStatusIcon, getSessionStatusColor } from '../../utils/status';
 import { getTimeAgo } from '../../utils/datetime';
 import { logger } from '../../services/utils/LogService';
+import { colors } from '../../design/tokens';
 
 interface ActiveSessionsPanelProps {
   currentSessionId?: string;
@@ -270,11 +271,11 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-zinc-950">
+    <div className={`flex flex-col h-full ${colors.bg.primary}`}>
       {/* Top: Sessions List - Takes all available space */}
       <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-2 py-1.5 border-b border-zinc-800">
+        <div className={`flex items-center justify-between px-2 py-1.5 border-b ${colors.border.default}`}>
           <h3 className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
             <Activity className="w-3 h-3 text-green-400" />
             Sessions

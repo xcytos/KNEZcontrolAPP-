@@ -6,6 +6,7 @@ import { RelationshipGraph } from '../../data/components/RelationshipGraph';
 import { useFullViewer } from '../FullViewerContext';
 import type { DashboardSubTab, SessionContext } from '../types';
 import { logger } from '../../../services/utils/LogService';
+import { colors, borderRadius } from '../../../design/tokens';
 
 export const DashboardLens: React.FC = () => {
   const {
@@ -65,17 +66,17 @@ export const DashboardLens: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex gap-1 px-4 py-2 border-b border-zinc-800 bg-zinc-900/30 flex-shrink-0">
+      <div className={`flex gap-1 px-4 py-2 border-b ${colors.border.default} bg-zinc-900/30 flex-shrink-0`}>
         {tabs.map(tab => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveSubTab(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 ${borderRadius.md} text-xs transition-all ${
                 navigation.activeSubTab === tab.id
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+                  ? `${colors.semantic.blue[500]} text-white shadow-sm`
+                  : `${colors.text.tertiary} hover:text-zinc-200 hover:bg-zinc-800`
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
