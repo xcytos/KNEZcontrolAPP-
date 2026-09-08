@@ -37,6 +37,8 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'paused'>('active');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterProject, setFilterProject] = useState<string>('all');
+  const [visibleCount, setVisibleCount] = useState(50);
+  const listEndRef = useRef<HTMLDivElement | null>(null);
 
   // Sessions already referenced by a saved playground View (canonical UUID or display id)
   const assignedSessionIds = useRef<Set<string>>(new Set());
@@ -238,6 +240,25 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
     return tb - ta;
   });
 
+  useEffect(() => {
+    setVisibleCount(50);
+  }, [filterStatus, filterProject, searchTerm, sessions.length]);
+
+  useEffect(() => {
+    const el = listEndRef.current;
+    if (!el) return;
+    if (visibleCount >= filteredSessions.length) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) {
+        setVisibleCount((c) => Math.min(c + 50, filteredSessions.length));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, filteredSessions.length]);
+
+  const visibleSessions = filteredSessions.slice(0, visibleCount);
+
   /** Live-activity tier from updated_at recency (drives the pulsing dot). */
   const getActivityTier = (session: SessionListItem): 'live' | 'recent' | 'quiet' => {
     const ts = new Date((session as any).updated_at || session.created_at || 0).getTime();
@@ -376,7 +397,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                   : `No ${filterStatus !== 'all' && filterStatus} sessions`}
               </div>
             ) : (
-              filteredSessions.map((session) => {
+              visibleSessions.map((session) => {
                 const sessionId = session.session_id || session.id;
                 const status = (session as any).status || 'active';
                 const isCurrent = sessionId === currentSessionId;
@@ -389,10 +410,21 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                 return (
                   <div
                     key={sessionId}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Open session ${session.name || 'Unnamed Session'}`}
                     onClick={() => {
                       logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
                       setClickedId(sessionId);
                       onSessionClick?.(sessionId, session.project_id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
+                        setClickedId(sessionId);
+                        onSessionClick?.(sessionId, session.project_id);
+                      }
                     }}
                     className={`p-1.5 rounded border transition-all cursor-pointer ${getSessionStatusColor(status)} ${
                       isCurrent || clickedId === sessionId ? 'ring-2 ring-blue-500 bg-blue-950/20' : ''
@@ -472,6 +504,16 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                   </div>
                 );
               })
+            )}
+            {filteredSessions.length > visibleSessions.length && (
+              <div ref={listEndRef} className="py-2 text-center text-[9px] text-zinc-600">
+                Showing {visibleSessions.length} of {filteredSessions.length} sessions — scroll for more
+              </div>
+            )}
+            {filteredSessions.length <= visibleSessions.length && filteredSessions.length > 50 && (
+              <div className="py-2 text-center text-[9px] text-zinc-600">
+                Showing all {filteredSessions.length} sessions
+              </div>
             )}
           </div>
         )}
