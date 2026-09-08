@@ -41,6 +41,16 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     }
   };
 
+  const handleOpenFile = async () => {
+    if (!document.file_path) return;
+    try {
+      const opener = await import('@tauri-apps/plugin-opener');
+      await opener.openPath(document.file_path);
+    } catch {
+      navigator.clipboard.writeText(document.file_path);
+    }
+  };
+
   // formatDateTime imported from utils/datetime.ts
 
   return (
@@ -198,15 +208,14 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 >
                   <Copy className="w-3 h-3 text-zinc-400" />
                 </button>
-                <a
-                  href={`file://${document.file_path}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  onClick={handleOpenFile}
                   className="p-1 hover:bg-zinc-800 rounded transition-colors"
                   title="Open file"
+                  aria-label="Open file in system viewer"
                 >
                   <ExternalLink className="w-3 h-3 text-zinc-400" />
-                </a>
+                </button>
               </div>
             </div>
           )}
