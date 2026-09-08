@@ -1,11 +1,11 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback } from 'react';
 import { LayoutDashboard, Activity, Network } from 'lucide-react';
 import { TaqwinHierarchicalView } from '../../data/TaqwinHierarchicalView';
 import { ActiveSessionsPanel } from '../../dashboard/ActiveSessionsPanel';
 import { RelationshipGraph } from '../../data/components/RelationshipGraph';
 import { useFullViewer } from '../FullViewerContext';
 import type { DashboardSubTab, SessionContext } from '../types';
-import { logger } from '../../../services/utils/LogService';
+import { useGraphData } from '../../../hooks/useGraphData';
 import { colors, borderRadius } from '../../../design/tokens';
 
 export const DashboardLens: React.FC = () => {
@@ -26,37 +26,14 @@ export const DashboardLens: React.FC = () => {
     else setViewLevel('projects');
   }, [setSessionContext, setSelectedSessionId, setSelectedProjectId, setViewLevel]);
 
-  // Graph data state
-  const [graphProjects, setGraphProjects] = useState<any[]>([]);
-  const [graphSessions, setGraphSessions] = useState<any[]>([]);
-  const [graphDocuments, setGraphDocuments] = useState<any[]>([]);
-  const [graphLoading, setGraphLoading] = useState(false);
-  const [graphError, setGraphError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (navigation.activeSubTab === 'graph') {
-      setGraphLoading(true);
-      setGraphError(null);
-      import('../../../services/data/TaqwinDataService')
-        .then(({ taqwinDataService }) => {
-          return Promise.all([
-            taqwinDataService.getProjectHierarchy(),
-            taqwinDataService.listSessions(10000),
-            taqwinDataService.getSessionDocuments(''),
-          ]);
-        })
-        .then(([projects, sessions, documents]) => {
-          setGraphProjects(projects);
-          setGraphSessions(sessions);
-          setGraphDocuments(documents);
-        })
-        .catch((err) => {
-          logger.error('graph', 'Failed to load graph data', { error: String(err) });
-          setGraphError(err instanceof Error ? err.message : 'Failed to load graph data');
-        })
-        .finally(() => setGraphLoading(false));
-    }
-  }, [navigation.activeSubTab]);
+  const {
+    projects: graphProjects,
+    sessions: graphSessions,
+    documents: graphDocuments,
+    loading: graphLoading,
+    error: graphError,
+    retry: retryGraph,
+  } = useGraphData({ enabled: navigation.activeSubTab === 'graph' });
 
   const tabs = [
     { id: 'hierarchy' as DashboardSubTab, label: 'Hierarchy', icon: LayoutDashboard },
@@ -133,7 +110,7 @@ export const DashboardLens: React.FC = () => {
               <div className="text-center">
                 <p className="text-sm text-red-400 mb-2">{graphError}</p>
                 <button
-                  onClick={() => setActiveSubTab('graph')}
+                  onClick={retryGraph}
                   className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-xs text-zinc-300"
                 >
                   Retry

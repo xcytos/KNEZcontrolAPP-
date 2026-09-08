@@ -149,7 +149,14 @@ export const EvolutionLens: React.FC<EvolutionLensProps> = ({
       </div>
       <SessionEvolutionFullView
         sessionId={sessionContext.sessionId}
-        onClose={() => {}}
+        onClose={() => {
+          if (onToggleEvolution) {
+            onToggleEvolution();
+          } else {
+            setSelectedSessionId(null);
+            setViewLevel('sessions');
+          }
+        }}
         embedded
         onNavigateToSession={handleSessionSelect}
       />

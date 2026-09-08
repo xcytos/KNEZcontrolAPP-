@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Loader, AlertCircle } from 'lucide-react';
 import { RepoVisualizer } from '../../repo/RepoVisualizer';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
+import { logger } from '../../../services/utils/LogService';
 import type { SessionContext } from '../types';
 
 interface RepositoryLensProps {
@@ -34,7 +35,8 @@ export const RepositoryLens: React.FC<RepositoryLensProps> = ({ sessionContext }
           project_path: p.project_path || null,
         })));
       } catch (e) {
-        setError(String(e));
+        logger.error('repository', 'Failed to load repository data', { error: String(e) });
+        setError(e instanceof Error ? e.message : 'Failed to load repository data');
       } finally {
         setLoading(false);
       }

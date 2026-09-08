@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Loader, AlertCircle } from 'lucide-react';
 import { RelationshipGraph } from '../../data/components/RelationshipGraph';
-import { taqwinDataService } from '../../../services/data/TaqwinDataService';
-import { mcpDocumentBridge } from '../../../services/data/McpDocumentBridge';
+import { useGraphData } from '../../../hooks/useGraphData';
 
 interface GraphLensProps {
   onClose?: () => void;
@@ -11,45 +10,23 @@ interface GraphLensProps {
 }
 
 export const GraphLens: React.FC<GraphLensProps> = ({ onClose, onNavigateToSession, onNavigateToProject }) => {
-  const [projects, setProjects] = useState<any[]>([]);
-  const [sessions, setSessions] = useState<any[]>([]);
-  const [documents, setDocuments] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { projects: rawProjects, sessions: rawSessions, documents, loading, error } = useGraphData({ sessionLimit: 200 });
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [allSessions, allProjects, allDocs] = await Promise.all([
-          taqwinDataService.listSessions(200),
-          taqwinDataService.listProjects(),
-          mcpDocumentBridge.listAllDocuments().catch(() => [] as any[]),
-        ]);
-        setSessions(allSessions.map((s: any) => ({
-          session_id: s.session_id || s.id,
-          display_id: s.display_id || '',
-          name: s.name || '',
-          project_id: s.project_id,
-          created_at: s.created_at,
-        })));
-        setProjects(allProjects.map((p: any) => ({
-          project_id: p.project_id,
-          project_name: p.project_name || p.name,
-          project_path: p.project_path,
-          sessions: [],
-          children: [],
-        })));
-        setDocuments(allDocs);
-      } catch (e) {
-        setError(String(e));
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
-  }, []);
+  const sessions: any[] = rawSessions.map((s: any) => ({
+    session_id: s.session_id || s.id,
+    display_id: s.display_id || '',
+    name: s.name || '',
+    project_id: s.project_id,
+    created_at: s.created_at,
+  }));
+
+  const projects: any[] = rawProjects.map((p: any) => ({
+    project_id: p.project_id,
+    project_name: p.project_name || p.name,
+    project_path: p.project_path,
+    sessions: p.sessions || [],
+    children: p.children || [],
+  }));
 
   if (loading) {
     return (
