@@ -16,6 +16,7 @@ import {
   Calendar,
   FolderOpen,
 } from 'lucide-react';
+import { logger } from '../../services/utils/LogService';
 
 interface Document {
   document_id: string;
@@ -56,7 +57,7 @@ export const DocumentManagerView: React.FC = () => {
       const data = await response.json();
       setDocuments(data.documents || []);
     } catch (err: any) {
-      console.error('[DocumentManagerView] Failed to load documents:', err);
+      logger.error('repository', 'Failed to load documents', { error: String(err) });
       setError(err?.message || 'Failed to load documents');
     } finally {
       setLoading(false);

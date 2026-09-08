@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { formatDateTime } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 interface GitCommit {
   hash: string;
@@ -73,7 +74,7 @@ export const GitStatisticsView: React.FC = () => {
       setStats(response.stats);
     } catch (err) {
       setError(`Failed to load git stats: ${err instanceof Error ? err.message : String(err)}`);
-      console.error('[GitStatisticsView] Error:', err);
+      logger.error('git', 'Failed to load git stats', { error: String(err) });
     } finally {
       setLoading(false);
     }
@@ -90,7 +91,7 @@ export const GitStatisticsView: React.FC = () => {
       await loadGitStats();
     } catch (err) {
       setError(`Failed to push: ${err instanceof Error ? err.message : String(err)}`);
-      console.error('[GitStatisticsView] Push error:', err);
+      logger.error('git', 'Failed to push', { error: String(err) });
     } finally {
       setPushing(false);
     }

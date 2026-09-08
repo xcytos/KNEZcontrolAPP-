@@ -3,6 +3,7 @@ import { db } from '../../services/session/SessionDatabase';
 import { Table, FileText, MessageSquare, AlertCircle, RefreshCw } from 'lucide-react';
 import { RecordDetailPanel } from './components/RecordDetailPanel';
 import { formatDateTime } from '../../utils/datetime';
+import { logger } from '../../services/utils/LogService';
 
 type Table = 'sessions' | 'messages' | 'assistantMessages' | 'outgoingQueue';
 
@@ -67,7 +68,7 @@ export const ControlAppDataView: React.FC = () => {
         },
       ]);
     } catch (err) {
-      console.error('[ControlAppDataView] Failed to load stats:', err);
+      logger.error('explorer', 'Failed to load stats', { error: String(err) });
       setError('Failed to load table statistics');
     }
   };
@@ -93,7 +94,7 @@ export const ControlAppDataView: React.FC = () => {
       }
       setData(records);
     } catch (err) {
-      console.error(`[ControlAppDataView] Failed to load ${table}:`, err);
+      logger.error('explorer', `Failed to load ${table}`, { error: String(err) });
       setError(`Failed to load ${table} data`);
     } finally {
       setLoading(false);

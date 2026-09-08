@@ -9,6 +9,7 @@ import { CreateViewDialog } from '../../viewer/CreateViewDialog';
 import { SavedViewSelector } from '../../viewer/SavedViewSelector';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { SessionContext } from '../types';
+import { logger } from '../../../services/utils/LogService';
 
 const STATUS_OPTIONS = [
   { value: 'active', label: 'Active', color: 'bg-green-500' },
@@ -38,8 +39,7 @@ export const EvolutionLens: React.FC<EvolutionLensProps> = ({
   const [activeViewId, setActiveViewId] = useState<string | null>(ViewManager.getActive()?.id ?? null);
 
   const handleSessionSelect = (sessionId: string, projectId?: string) => {
-    console.log(`[EvolutionLens] Session selected at ${new Date().toISOString()}:`, { sessionId, projectId });
-    console.log(`[EvolutionLens] Setting sessionContext to:`, { sessionId, projectId });
+    logger.debug('evolution', 'Session selected', { sessionId, projectId });
     setSessionContext({ sessionId, projectId });
     setSelectedSessionId(sessionId);
     if (projectId) {
@@ -54,7 +54,7 @@ export const EvolutionLens: React.FC<EvolutionLensProps> = ({
     try {
       await taqwinDataService.updateSessionStatus(sessionContext.sessionId, newStatus);
     } catch (e) {
-      console.error('[EvolutionLens] Failed to update status:', e);
+      logger.warn('evolution', 'Failed to update status', { error: String(e) });
     } finally {
       setStatusUpdating(false);
     }
