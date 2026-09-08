@@ -7,7 +7,7 @@
 const LOCALE = 'en-IN';
 const TZ = 'Asia/Kolkata';
 
-export const formatDateTime = (value: string | Date): string =>
+export const formatDateTime = (value: string | number | Date): string =>
   new Date(value).toLocaleString(LOCALE, {
     timeZone: TZ,
     day: '2-digit',
@@ -18,7 +18,7 @@ export const formatDateTime = (value: string | Date): string =>
     hour12: false,
   });
 
-export const formatDateOnly = (value: string | Date): string =>
+export const formatDateOnly = (value: string | number | Date): string =>
   new Date(value).toLocaleDateString(LOCALE, {
     timeZone: TZ,
     day: '2-digit',
@@ -26,7 +26,7 @@ export const formatDateOnly = (value: string | Date): string =>
     year: 'numeric',
   });
 
-export const formatTimeOnly = (value: string | Date): string =>
+export const formatTimeOnly = (value: string | number | Date): string =>
   new Date(value).toLocaleTimeString(LOCALE, {
     timeZone: TZ,
     hour: '2-digit',
@@ -36,7 +36,7 @@ export const formatTimeOnly = (value: string | Date): string =>
   });
 
 /** Relative "time ago" for activity feeds and lists */
-export const getTimeAgo = (value: string | Date): string => {
+export const getTimeAgo = (value: string | number | Date): string => {
   const then = new Date(value).getTime();
   if (Number.isNaN(then)) return 'unknown';
   const seconds = Math.floor((Date.now() - then) / 1000);

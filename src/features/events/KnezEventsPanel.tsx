@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { knezClient } from '../../services/knez/KnezClient';
 import { KnezEvent } from "../../domain/DataContracts";
+import { formatTimeOnly } from "../../utils/datetime";
 
 type Severity = "DEBUG" | "INFO" | "WARN" | "ERROR";
 
@@ -71,7 +72,7 @@ export const KnezEventsPanel: React.FC<{ sessionId: string | null; readOnly: boo
             e.severity === 'WARN' ? 'bg-yellow-900/20 border-yellow-900/50 text-yellow-300' :
             'bg-zinc-950 border-zinc-800 text-zinc-400'
           }`}>
-            <div className="w-16 shrink-0 text-zinc-600">{new Date(e.timestamp).toLocaleTimeString()}</div>
+            <div className="w-16 shrink-0 text-zinc-600">{formatTimeOnly(e.timestamp)}</div>
             <div className="w-12 shrink-0 font-bold opacity-70">{e.severity}</div>
             <div className="w-20 shrink-0 text-zinc-500 truncate">{e.source}</div>
             <div className="flex-1 break-all">{e.message}</div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { knezClient } from '../../services/knez/KnezClient';
 import { logger } from '../../services/utils/LogService';
+import { formatDateTime } from '../../utils/datetime';
 
 export const ApprovalPanel: React.FC = () => {
   const [approvals, setApprovals] = useState<any[]>([]);
@@ -60,7 +61,7 @@ export const ApprovalPanel: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-zinc-200">{req.kind}</h3>
                   <p className="text-xs text-zinc-500 font-mono mt-1">
-                    ID: {req.approval_id} • {new Date(req.requested_at).toLocaleString()}
+                    ID: {req.approval_id} • {formatDateTime(req.requested_at)}
                   </p>
                 </div>
                 <div className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider border ${

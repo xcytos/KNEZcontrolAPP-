@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Pause, RotateCcw, AlertTriangle, CheckCircle, XCircle, Clock, Zap, Activity } from 'lucide-react';
+import { formatTimeOnly } from '../../utils/datetime';
 
 interface Coordinate {
   x: number;
@@ -508,7 +509,7 @@ export const DiagnosticSimulation: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{alert.nodeId}</span>
                         <span className="text-[10px] opacity-70">
-                          {new Date(alert.timestamp).toLocaleTimeString()}
+                          {formatTimeOnly(alert.timestamp)}
                         </span>
                       </div>
                       <div className="mt-1">{alert.message}</div>

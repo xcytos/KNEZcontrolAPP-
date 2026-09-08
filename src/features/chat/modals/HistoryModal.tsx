@@ -8,6 +8,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { sessionDatabase } from '../../../services/session/SessionDatabase';
 import { sessionController } from '../../../services/session/SessionController';
 import { knezClient } from '../../../services/knez/KnezClient';
+import { formatDateOnly } from '../../../utils/datetime';
 
 interface HistoryModalProps {
   isOpen: boolean;
@@ -89,7 +90,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                     <div className="font-medium truncate">{s.name}</div>
                     <div className="flex justify-between mt-1">
                       <span className="text-[10px] text-zinc-500 font-mono">ID: {s.id.substring(0,8)}</span>
-                      <span className="text-[10px] text-zinc-600">{new Date(s.updatedAt).toLocaleDateString()}</span>
+                      <span className="text-[10px] text-zinc-600">{formatDateOnly(s.updatedAt)}</span>
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex flex-wrap gap-1">

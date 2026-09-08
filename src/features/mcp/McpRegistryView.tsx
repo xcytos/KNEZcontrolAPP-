@@ -9,6 +9,7 @@ import { mcpInspectorService } from '../../mcp/inspector/McpInspectorService';
 import { mcpOrchestrator } from '../../mcp/McpOrchestrator';
 import { extractImportedMcpConfig } from '../../mcp/config/importMcpServers';
 import { Settings, Trash2, Activity, MoreVertical, Check, X, AlertCircle, Clock, Zap, ChevronDown, ChevronRight } from 'lucide-react';
+import { formatDateOnly } from '../../utils/datetime';
 
 const RawConfigModal: React.FC<{
   isOpen: boolean;
@@ -758,7 +759,7 @@ export const McpRegistryView: React.FC<{
     if (diffMins < 60) return `${diffMins}m ago`;
     const diffHours = Math.floor(diffMins / 60);
     if (diffHours < 24) return `${diffHours}h ago`;
-    return date.toLocaleDateString();
+    return formatDateOnly(date);
   };
 
   // A6: Group servers by category

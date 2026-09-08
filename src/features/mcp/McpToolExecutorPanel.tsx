@@ -5,6 +5,7 @@ import { logger } from '../../services/utils/LogService';
 import { Badge } from "../../components/ui/core/Badge";
 import { Button } from "../../components/ui/core/Button";
 import { Input } from "../../components/ui/core/Input";
+import { formatTimeOnly } from "../../utils/datetime";
 
 type ToolRef = { serverId: string; tool: McpToolDefinition };
 
@@ -70,7 +71,7 @@ const ExecutionRecordRow: React.FC<{
       : rec.status === "error"
       ? "text-red-400"
       : "text-zinc-500";
-  const ts = new Date(rec.startedAt).toLocaleTimeString();
+  const ts = formatTimeOnly(rec.startedAt);
   return (
     <button
       onClick={() => onSelect(rec)}
@@ -386,7 +387,7 @@ export const McpToolExecutorPanel: React.FC = () => {
                           : `✗ ${selectedExec.durationMs}ms`}
                       </span>
                       <span className="text-[10px] text-zinc-600">
-                        {new Date(selectedExec.startedAt).toLocaleTimeString()}
+                        {formatTimeOnly(selectedExec.startedAt)}
                       </span>
                     </div>
                     <pre className="flex-1 min-h-0 overflow-auto bg-zinc-900 border border-zinc-800 rounded p-3 font-mono text-xs text-zinc-300 whitespace-pre-wrap">

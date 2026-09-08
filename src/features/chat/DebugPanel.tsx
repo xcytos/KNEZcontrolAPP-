@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { ChatMessage } from '../../domain/DataContracts';
 import { agentTracer, AgentTrace } from '../../services/agent/AgentTracer';
+import { formatTimeOnly } from '../../utils/datetime';
 
 interface ToolCallHistory {
   tool: string;
@@ -320,7 +321,7 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({ messages, isOpen, onClos
                               <div className="grid grid-cols-2 gap-2 text-[10px] text-zinc-400">
                                 <div>
                                   <span className="text-zinc-500">Time: </span>
-                                  {new Date(item.timestamp).toLocaleTimeString()}
+                                  {formatTimeOnly(item.timestamp)}
                                 </div>
                                 {item.executionTimeMs && (
                                   <div>

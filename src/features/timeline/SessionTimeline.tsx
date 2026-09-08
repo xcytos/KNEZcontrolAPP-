@@ -1,5 +1,6 @@
 import React from 'react';
 import { SessionSegment } from '../../domain/DataContracts';
+import { formatTimeOnly } from '../../utils/datetime';
 
 // NOTE: Currently using mock data for visualization.
 // FUTURE: Integrate with session database to load real session segments
@@ -50,7 +51,7 @@ export const SessionTimeline: React.FC = () => {
             
             <div className="flex flex-col">
               <span className="text-xs font-mono text-zinc-500 mb-1">
-                {new Date(seg.createdAt).toLocaleTimeString()}
+                {formatTimeOnly(seg.createdAt)}
               </span>
               <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-md">
                 <span className="text-sm font-medium text-zinc-300 uppercase tracking-wide text-xs">

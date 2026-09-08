@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { X, GitCommit, Clock, FileText } from 'lucide-react';
 import type { FileNodeData } from '../../../services/repo/types';
 import { repoScannerService } from '../../../services/repo/RepoScannerService';
+import { formatDateTime, formatDateOnly } from '../../../utils/datetime';
 
 interface FileDetailPanelProps {
   node: FileNodeData;
@@ -84,7 +85,7 @@ export const FileDetailPanel = ({ node, sessionFileMap, onClose, sessions }: Fil
         {info && info.lastAccessed && (
           <div className="flex items-center gap-2 text-xs text-zinc-500">
             <Clock className="w-3 h-3" />
-            <span>Last accessed: {new Date(info.lastAccessed).toLocaleString()}</span>
+            <span>Last accessed: {formatDateTime(info.lastAccessed)}</span>
           </div>
         )}
 
@@ -117,7 +118,7 @@ export const FileDetailPanel = ({ node, sessionFileMap, onClose, sessions }: Fil
                   <div className="w-1 h-1 rounded-full bg-zinc-600 mt-1.5 shrink-0" />
                   <div className="min-w-0">
                     <div className="text-zinc-300 truncate font-mono">{commit.hash.slice(0, 8)} {commit.message}</div>
-                    <div className="text-zinc-600">{new Date(commit.date).toLocaleDateString()}</div>
+                    <div className="text-zinc-600">{formatDateOnly(commit.date)}</div>
                   </div>
                 </div>
               ))}

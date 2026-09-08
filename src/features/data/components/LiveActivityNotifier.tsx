@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, CheckCircle, FileText, Calendar, AlertCircle, X, Bell, BellOff } from 'lucide-react';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
+import { formatTimeOnly } from '../../../utils/datetime';
 
 interface ActivityEvent {
   id: string;
@@ -163,11 +164,7 @@ export const LiveActivityNotifier: React.FC<LiveActivityNotifierProps> = ({
     
     if (seconds < 60) return `${seconds}s ago`;
     if (minutes < 60) return `${minutes}m ago`;
-    return date.toLocaleTimeString('en-IN', { 
-      timeZone: 'Asia/Kolkata',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    return formatTimeOnly(date);
   };
 
   if (!sessionId && !projectId) {

@@ -19,6 +19,7 @@ import {
   X,
   RefreshCw
 } from 'lucide-react';
+import { formatTimeOnly } from '../../utils/datetime';
 
 export interface DiagnosticMetric {
   id: string;
@@ -460,7 +461,7 @@ export const DiagnosticPanel: React.FC<DiagnosticPanelProps> = ({
                         {getStatusIcon(layer.status)}
                         <div>
                           <h4 className="text-sm font-bold text-zinc-100">{layer.name}</h4>
-                          <p className="text-xs text-zinc-500">Last check: {new Date(layer.lastCheck).toLocaleTimeString()}</p>
+                          <p className="text-xs text-zinc-500">Last check: {formatTimeOnly(layer.lastCheck)}</p>
                         </div>
                       </div>
                       <span className={`px-2 py-0.5 rounded text-xs font-medium ${getStatusColor(layer.status)}`}>
@@ -590,7 +591,7 @@ export const DiagnosticPanel: React.FC<DiagnosticPanelProps> = ({
                             </div>
                             <div className="text-xs text-zinc-500">
                               <div>Threshold: {metric.threshold} {metric.unit}</div>
-                              <div>Last Updated: {new Date(metric.lastUpdated).toLocaleTimeString()}</div>
+                              <div>Last Updated: {formatTimeOnly(metric.lastUpdated)}</div>
                             </div>
                           </div>
                         </div>
@@ -766,7 +767,7 @@ export const DiagnosticPanel: React.FC<DiagnosticPanelProps> = ({
         <div className="flex items-center justify-between px-6 py-3 border-t border-zinc-800 bg-zinc-950 text-xs text-zinc-500">
           <div className="flex items-center gap-4">
             <span>Status: {isRunning ? 'Running...' : 'Idle'}</span>
-            <span>Last Update: {diagnostics.length > 0 ? new Date(diagnostics[0].lastCheck).toLocaleTimeString() : 'Never'}</span>
+            <span>Last Update: {diagnostics.length > 0 ? formatTimeOnly(diagnostics[0].lastCheck) : 'Never'}</span>
           </div>
           <div className="flex items-center gap-2">
             <Activity className="w-3 h-3" />

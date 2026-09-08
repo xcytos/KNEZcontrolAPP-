@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMcpInspector } from "./useMcpInspector";
 import type { McpTrafficEvent } from "../../../mcp/inspector/McpTraffic";
 import { mcpOrchestrator } from "../../../mcp/McpOrchestrator";
+import { formatTimeOnly } from "../../../utils/datetime";
 
 type LogTab = "lifecycle" | "tool_exec" | "traffic" | "stdout" | "stderr" | "parse" | "app_logs" | "errors";
 
@@ -12,7 +13,7 @@ function isTauriRuntime(): boolean {
 
 function formatTime(ts: number): string {
   try {
-    return new Date(ts).toLocaleTimeString();
+    return formatTimeOnly(ts);
   } catch {
     return String(ts);
   }
@@ -655,7 +656,7 @@ export const McpInspectorPanel: React.FC = () => {
                   <div>Type: <span className="text-zinc-200">{selected.type}</span></div>
                   <div>Tools: <span className="text-zinc-200">{selected.toolsCached}</span></div>
                   {selected.lastOkAt && (
-                    <div>Last OK: <span className="text-zinc-200">{new Date(selected.lastOkAt).toLocaleTimeString()}</span></div>
+                    <div>Last OK: <span className="text-zinc-200">{formatTimeOnly(selected.lastOkAt)}</span></div>
                   )}
                   {selected.initializeDurationMs && (
                     <div>Init: <span className="text-zinc-200">{selected.initializeDurationMs}ms</span></div>
@@ -830,7 +831,7 @@ export const McpInspectorPanel: React.FC = () => {
                     }
                     return crashHistory.map((crash, idx) => (
                       <div key={idx} className="text-[11px] text-zinc-400">
-                        <span className="text-zinc-500">{new Date(crash.timestamp).toLocaleTimeString()}</span>
+                        <span className="text-zinc-500">{formatTimeOnly(crash.timestamp)}</span>
                         <span className="ml-2 text-red-400">{crash.reason}</span>
                       </div>
                     ));

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Database, Activity, Clock, Zap, Wifi, WifiOff, AlertTriangle } from 'lucide-react';
 import type { SessionContext } from './types';
+import { formatTimeOnly } from '../../utils/datetime';
 
 interface StatusBarProps {
   sessionContext: SessionContext;
@@ -70,7 +71,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({ sessionContext, connection
         </span>
         <span className="flex items-center gap-1">
           <Clock className="w-3 h-3" />
-          {currentTime.toLocaleTimeString()}
+          {formatTimeOnly(currentTime)}
         </span>
       </div>
     </div>

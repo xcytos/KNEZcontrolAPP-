@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getTerminalManager, TerminalRuntimeManager } from './TerminalRuntimeManager';
 import { pushOutput, getOutput, clearOutput, pushSession } from './terminalStorage';
 import { logger } from '../services/utils/LogService';
+import { formatDateTime } from '../utils/datetime';
 
 export type TerminalStatus = 'idle' | 'spawning' | 'connected' | 'error' | 'disconnected';
 
@@ -153,7 +154,7 @@ export function useTerminal({
       if (tabId) {
         const stored = getOutput(tabId);
         if (stored && stored.lines.length > 0) {
-          const restoredAt = new Date(stored.timestamp).toLocaleString();
+          const restoredAt = formatDateTime(stored.timestamp);
           terminal.write(`\r\n${SESSION_MARKER}┌────────────────────────────────────────────┐${MARKER_RESET}\r\n`);
           terminal.write(`${SESSION_MARKER}│ SESSION RESTORED from ${restoredAt.padEnd(25)}│${MARKER_RESET}\r\n`);
           terminal.write(`${SESSION_MARKER}└────────────────────────────────────────────┘${MARKER_RESET}\r\n\n`);

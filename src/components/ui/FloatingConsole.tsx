@@ -5,6 +5,7 @@ import { TerminalSquare, Search, X } from "lucide-react";
 import { logger, LogEntry, LogLevel } from '../../services/utils/LogService';
 import { exportDiagnosticsBundle } from "../../services/analytics/DiagnosticsService";
 import { LOG_PAGES, CATEGORY_TO_PAGE, getLogPageFromLens, type LogPage } from '../../config/logCategories';
+import { formatTimeOnly } from '../../utils/datetime';
 
 type Tab = "logs" | "mcp" | "terminal";
 
@@ -434,7 +435,7 @@ export const FloatingConsole: React.FC = () => {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-[9px] text-zinc-600 shrink-0">
-                            {new Date(l.timestamp).toLocaleTimeString()}
+                            {formatTimeOnly(l.timestamp)}
                           </span>
                           <span className="text-[9px] text-zinc-500 truncate max-w-[120px]">
                             {l.category}

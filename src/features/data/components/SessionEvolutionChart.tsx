@@ -13,6 +13,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { DocumentViewer } from './DocumentViewer';
+import { formatDateTime, formatDateOnly, formatTimeOnly } from '../../../utils/datetime';
 import { Document } from './DocumentList';
 
 interface TimelineEvent {
@@ -131,17 +132,9 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
       const date = new Date(dateStr);
       // Convert to Indian Standard Time (IST = UTC+5:30)
       return {
-        time: date.toLocaleTimeString('en-IN', { 
-          hour: '2-digit', 
-          minute: '2-digit',
-          timeZone: 'Asia/Kolkata'
-        }),
-        date: date.toLocaleDateString('en-IN', { 
-          month: 'short', 
-          day: 'numeric',
-          timeZone: 'Asia/Kolkata'
-        }),
-        full: date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+        time: formatTimeOnly(date),
+        date: formatDateOnly(date),
+        full: formatDateTime(date),
       };
     } catch {
       return { time: '', date: '', full: dateStr };

@@ -5,6 +5,7 @@ import { EventSourcedMemoryView } from "./EventSourcedMemoryView";
 import { getSimpleMemoryStorage, SimpleMemoryState } from "../../services/memory/storage/SimpleMemoryStorage";
 import { SessionMemoryPanel } from "./SessionMemoryPanel";
 import { ChatMemorySyncService } from "../../services/chat/sync/ChatMemorySyncService";
+import { formatDateOnly } from "../../utils/datetime";
 
 export const MemoryExplorer: React.FC<{ sessionId: string | null; readOnly: boolean }> = ({ sessionId, readOnly: _readOnly }) => {
   const { online } = useStatus();
@@ -155,7 +156,7 @@ export const MemoryExplorer: React.FC<{ sessionId: string | null; readOnly: bool
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  <span>{new Date(memory.createdAt).toLocaleDateString()}</span>
+                  <span>{formatDateOnly(memory.createdAt)}</span>
                 </div>
               </div>
             </div>

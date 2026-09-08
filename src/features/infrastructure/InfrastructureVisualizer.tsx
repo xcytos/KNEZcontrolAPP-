@@ -10,6 +10,7 @@ import { usePacketAnimation } from './PacketAnimation';
 import { getEventBus } from '../../observability/eventBus/EventBus';
 import { getPacketSimulationEngine } from '../../observability/packetSimulation/PacketSimulationEngine';
 import { NodePaths } from '../../observability/NodeRegistry';
+import { formatDateTime, formatTimeOnly } from '../../utils/datetime';
 
 type EdgeType = 'data' | 'control' | 'feedback';
 type GuardrailStatus = 'active' | 'tripped' | 'disabled';
@@ -1223,7 +1224,7 @@ export const InfrastructureVisualizer: React.FC = () => {
                     {selectedNode.metrics.lastActive && (
                       <div className="flex justify-between text-xs">
                         <span className="text-zinc-500">Last Active</span>
-                        <span className="text-zinc-300">{new Date(selectedNode.metrics.lastActive).toLocaleString()}</span>
+                        <span className="text-zinc-300">{formatDateTime(selectedNode.metrics.lastActive)}</span>
                       </div>
                     )}
                     {selectedNode.metrics.errorCount !== undefined && (
@@ -1344,7 +1345,7 @@ export const InfrastructureVisualizer: React.FC = () => {
                   <div key={idx} className="bg-zinc-800 rounded p-2 text-[10px]">
                     <div className="flex items-center justify-between mb-1">
                       <span className={`font-medium ${getLogColor(log.event)}`}>{log.event}</span>
-                      <span className="text-zinc-500">{new Date(log.timestamp).toLocaleTimeString()}</span>
+                      <span className="text-zinc-500">{formatTimeOnly(log.timestamp)}</span>
                     </div>
                     <p className="text-zinc-300">{log.details}</p>
                   </div>

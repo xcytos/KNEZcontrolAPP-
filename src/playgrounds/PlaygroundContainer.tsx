@@ -6,6 +6,7 @@ import { ViewManager } from '../features/viewer/ViewManager';
 import { CreateViewDialog } from '../features/viewer/CreateViewDialog';
 import { usePlaygroundState } from './PlaygroundContext';
 import { taqwinDataService } from '../services/data/TaqwinDataService';
+import { formatDateTime } from '../utils/datetime';
 
 interface PlaygroundContainerProps {
   /** Live FullViewer sessionContext id — enables "Use current" in the Assign Session dialog. */
@@ -204,7 +205,7 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
                   >
                     <span className="text-gray-300 truncate">{s.name}</span>
                     <span className="text-gray-600">
-                      {new Date(s.lastActivity).toLocaleString()}
+                      {formatDateTime(s.lastActivity)}
                     </span>
                   </div>
                 ))

@@ -40,6 +40,7 @@ import { ModelConfigModal } from './components/ModelConfigModal';
 import { ModelSelectionService } from '../../services/models/ModelSelectionService';
 import { useModel } from '../../contexts/ModelContext';
 import { getKeepAliveEnabled } from '../../services/infrastructure/config/Preferences';
+import { formatTimeOnly } from '../../utils/datetime';
 type Props = {
   sessionId: string | null;
   readOnly: boolean;
@@ -1157,7 +1158,7 @@ export const ChatPane: React.FC<Props> = ({ sessionId, readOnly, systemStatus })
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
                             <span className="text-xs font-medium text-zinc-400">Assistant</span>
-                            <span className="text-[10px] text-zinc-500 font-mono">{new Date(item.data.createdAt).toLocaleTimeString()}</span>
+                            <span className="text-[10px] text-zinc-500 font-mono">{formatTimeOnly(item.data.createdAt)}</span>
                           </div>
                           <div className="text-sm text-zinc-300">
                             <AssistantMessageRenderer

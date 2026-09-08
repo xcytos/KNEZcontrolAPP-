@@ -11,6 +11,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { getMemoryEventSourcingService, MemoryState } from '../../services/memory/storage/MemoryEventSourcingService';
+import { formatDateOnly } from '../../utils/datetime';
 
 export const LearningMistakesVisualization: React.FC = () => {
   const [learnings, setLearnings] = useState<MemoryState[]>([]);
@@ -170,7 +171,7 @@ export const LearningMistakesVisualization: React.FC = () => {
                   <div className="bg-zinc-900 border border-zinc-800 rounded p-3">
                     <div className="text-sm font-medium text-zinc-200">{learning.title}</div>
                     <div className="text-xs text-zinc-500 mt-1">
-                      {new Date(learning.createdAt).toLocaleDateString()} • {learning.domain}
+                      {formatDateOnly(learning.createdAt)} • {learning.domain}
                     </div>
                     <div className="flex gap-1 mt-2">
                       {learning.tags.map(tag => (

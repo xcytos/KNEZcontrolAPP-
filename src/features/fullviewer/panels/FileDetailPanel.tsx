@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { FileText, Folder, Clock, Code, X, GitBranch, Terminal } from 'lucide-react';
+import { formatDateTime } from '../../../utils/datetime';
 
 interface FileDetail {
   name: string;
@@ -102,7 +103,7 @@ export const FileDetailPanel: React.FC<{
           {file.lastModified && (
             <div className="flex items-center gap-2 text-zinc-400">
               <Clock className="w-3 h-3 shrink-0" />
-              <span>{new Date(file.lastModified).toLocaleString()}</span>
+              <span>{formatDateTime(file.lastModified)}</span>
             </div>
           )}
         </div>

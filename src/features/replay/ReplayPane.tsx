@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { knezClient } from '../../services/knez/KnezClient';
+import { formatTimeOnly } from '../../utils/datetime';
 
 export const ReplayPane: React.FC<{ sessionId: string | null }> = ({ sessionId }) => {
   const [replay, setReplay] = useState<any | null>(null);
@@ -134,7 +135,7 @@ export const ReplayPane: React.FC<{ sessionId: string | null }> = ({ sessionId }
               >
                 <div className="text-sm font-semibold">{p.phase_name}</div>
                 <div className="text-[10px] text-zinc-500 font-mono">
-                  {new Date(p.start_time).toLocaleTimeString()} - {new Date(p.end_time).toLocaleTimeString()}
+                  {formatTimeOnly(p.start_time)} - {formatTimeOnly(p.end_time)}
                 </div>
                 <div className="text-[10px] text-zinc-500">{(p.events || []).length} events</div>
               </button>

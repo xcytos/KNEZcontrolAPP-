@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { MistakeEntry } from '../../domain/DataContracts';
+import { formatDateOnly } from '../../utils/datetime';
 
 // TODO: Integrate with TAQWIN mistake tracking system for real mistake data
 // Currently using mock data for visualization
@@ -96,7 +97,7 @@ export const MistakeLedger: React.FC = () => {
             
             <div className="mt-2 flex items-center justify-between text-[10px] text-zinc-600">
               <span>Recurrence: {m.recurrenceCount}</span>
-              <span>{new Date(m.createdAt).toLocaleDateString()}</span>
+              <span>{formatDateOnly(m.createdAt)}</span>
             </div>
           </div>
         ))}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal } from '../../../components/ui/core/Modal';
 import { Button } from '../../../components/ui/core/Button';
 import { Badge } from '../../../components/ui/core/Badge';
+import { formatTimeOnly } from '../../../utils/datetime';
 
 interface AvailableToolsModalProps {
   isOpen: boolean;
@@ -146,7 +147,7 @@ export const AvailableToolsModal: React.FC<AvailableToolsModalProps> = ({
                         )}
                         {statusInfo.toolsCacheAt && (
                           <span className="text-zinc-600">
-                            • cached {new Date(statusInfo.toolsCacheAt).toLocaleTimeString()}
+                            • cached {formatTimeOnly(statusInfo.toolsCacheAt)}
                           </span>
                         )}
                       </div>

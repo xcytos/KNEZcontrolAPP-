@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import type { McpTrafficEvent } from "../../../mcp/inspector/McpTraffic";
+import { formatTimeOnly } from "../../../utils/datetime";
 
 interface TaqwinMcpInspectorProps {
   traffic: McpTrafficEvent[];
@@ -69,7 +70,7 @@ export const TaqwinMcpInspector: React.FC<TaqwinMcpInspectorProps> = ({ traffic,
 
   const formatTime = (ts: number): string => {
     try {
-      return new Date(ts).toLocaleTimeString();
+      return formatTimeOnly(ts);
     } catch {
       return String(ts);
     }
