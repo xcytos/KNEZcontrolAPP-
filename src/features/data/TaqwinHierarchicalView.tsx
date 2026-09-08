@@ -308,12 +308,14 @@ export const TaqwinHierarchicalView: React.FC<{
 
   const loadSessionHierarchy = async (sessionId: string) => {
     loadingSessionRef.current = sessionId;
+    setLoading(true);
     const cached = hierarchyCache.current.get(sessionId);
     if (cached) {
       setHierarchy(cached.data);
       setTimeline(cached.timeline);
       setSessionDocuments(cached.documents || []);
       setExpandedSections({ checkpoints: true, events: true, decisions: true, documents: true });
+      setLoading(false);
       return;
     }
 
@@ -358,6 +360,7 @@ export const TaqwinHierarchicalView: React.FC<{
       logger.error('session_timeline', 'Error loading hierarchy', { error: String(err) });
       setError(errorMsg);
     } finally {
+      setLoading(false);
       if (loadingSessionRef.current === sessionId) loadingSessionRef.current = null;
     }
   };
