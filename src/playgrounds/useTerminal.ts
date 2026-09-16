@@ -68,6 +68,7 @@ export function useTerminal({
   const unlistenPtyOutputRef = useRef<Promise<() => void> | null>(null);
   const unlistenExitRef = useRef<(() => void) | null>(null);
   const unlistenErrorRef = useRef<(() => void) | null>(null);
+  const pasteCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!isActive) return;
@@ -198,28 +199,50 @@ export function useTerminal({
 
       // Fix (CA024 T-008/T-010): clipboard support.
       // Ctrl+C: copy selection when one exists (otherwise pass through → SIGINT as before)
-      // Ctrl+Shift+C: force copy. Ctrl+V / Ctrl+Shift+V: paste into PTY.
+      // Ctrl+Shift+C: force copy. Paste is handled by the single capture-phase
+      // paste listener below, so Ctrl+V never double-writes.
       terminal.attachCustomKeyEventHandler((ev) => {
         if (ev.type !== 'keydown') return true;
         const copyPlain = ev.ctrlKey && !ev.shiftKey && ev.code === 'KeyC';
         const copyShift = ev.ctrlKey && ev.shiftKey && ev.code === 'KeyC';
-        const paste = ev.ctrlKey && ev.code === 'KeyV';
         if ((copyPlain || copyShift) && terminal?.hasSelection()) {
           navigator.clipboard?.writeText(terminal.getSelection()).catch(() => {});
           return false;
         }
-        if (paste) {
-          navigator.clipboard?.readText()
-            .then((text) => {
-              if (text && localPty && localIsConnected) {
-                try { localPty.write(text); } catch { /* disconnected */ }
-              }
-            })
-            .catch(() => {});
+        if (ev.ctrlKey && ev.code === 'KeyV') {
           return false;
         }
         return true;
       });
+
+      // Single paste path (T-037): xterm fires its own paste handler on the
+      // helper textarea AND the terminal element, so writing from both here
+      // and the keydown handler double-pastes. Intercept once at the container
+      // in the capture phase and write via clipboardData (no permission prompt).
+      pasteCleanupRef.current?.();
+      pasteCleanupRef.current = null;
+      const pasteHost = terminalRef.current;
+      if (pasteHost) {
+        const onPasteCapture = (e: Event) => {
+          const pe = e as ClipboardEvent;
+          const target = pe.target as HTMLElement | null;
+          if (target && terminalRef.current && !terminalRef.current.contains(target)) return;
+          pe.stopPropagation();
+          pe.preventDefault();
+          const text = pe.clipboardData?.getData('text/plain') ?? '';
+          if (!text) return;
+          const pty = localPtyRef.current;
+          if (pty && localConnectedRef.current) {
+            try {
+              pty.write(text);
+            } catch (error) {
+              logger.error('playground', 'Failed to paste to PTY', { error: String(error) });
+            }
+          }
+        };
+        pasteHost.addEventListener('paste', onPasteCapture, true);
+        pasteCleanupRef.current = () => pasteHost.removeEventListener('paste', onPasteCapture, true);
+      }
 
       terminal.onData((data) => {
         if (localPty && localIsConnected) {
@@ -350,6 +373,10 @@ export function useTerminal({
       const terminal = terminalInstanceRef.current;
       const currentSessionId = currentSessionIdRef.current;
 
+      if (pasteCleanupRef.current) {
+        pasteCleanupRef.current();
+        pasteCleanupRef.current = null;
+      }
       window.removeEventListener('resize', handleResizeRef.current!);
       if (resizeTimeoutRef.current) clearTimeout(resizeTimeoutRef.current);
 
