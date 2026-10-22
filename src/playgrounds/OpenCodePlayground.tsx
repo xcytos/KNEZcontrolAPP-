@@ -5,6 +5,19 @@ import { useTerminal } from './useTerminal';
 import { PlaygroundSDK } from '../services/playground/PlaygroundSDK';
 import { PlaygroundConfig } from '../domain/PlaygroundTypes';
 
+const OPENCODE_CWD_KEY = 'knez_opencode_cwd';
+
+// Resolve the directory OpenCode should launch in. Preference:
+// 1) explicit config workspace 2) last cwd persisted across restarts
+function resolveOpenCodeCwd(config?: PlaygroundConfig): string {
+  const candidates = [
+    config?.session?.workspace,
+    config?.ui && (config.ui as any).startCwd,
+    localStorage.getItem(OPENCODE_CWD_KEY) || undefined,
+  ].filter((v): v is string => Boolean(v && v.trim()));
+  return candidates[0] || 'C:\\Users\\syedm';
+}
+
 interface OpenCodePlaygroundProps {
   sdk: PlaygroundSDK;
   config: PlaygroundConfig;
@@ -36,10 +49,11 @@ const opencodeTheme = {
 
 export const OpenCodePlayground: React.FC<OpenCodePlaygroundProps> = ({
   sdk: _sdk,
-  config: _config,
+  config,
   isActive,
 }) => {
   const terminalRef = useRef<HTMLDivElement>(null);
+  const resolvedCwd = resolveOpenCodeCwd(config);
 
   const { pid, status, sessionId, isConnected, refreshTerminal } = useTerminal({
     terminalRef,
@@ -48,14 +62,12 @@ export const OpenCodePlayground: React.FC<OpenCodePlaygroundProps> = ({
     cursorStyle: 'block',
     isActive,
     createSession: async (manager, cols, rows, sid) => {
-      const session = await manager.createOpenCodeTerminal(sid, {
-        cols,
-        rows,
-        cwd: 'C:\\Users\\',
-      });
+      const session = await manager.createOpenCodeTerminal(sid, { cols, rows, cwd: resolvedCwd });
+      // Persist last cwd so the next restart launches in the same workspace.
+      localStorage.setItem(OPENCODE_CWD_KEY, resolvedCwd);
       return { ptyId: session.ptyId, pid: session.pid };
     },
-    deps: [],
+    deps: [resolvedCwd],
   });
 
   const statusColor = status === 'connected' ? '#3fb950' :

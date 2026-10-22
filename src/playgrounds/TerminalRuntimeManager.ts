@@ -84,62 +84,65 @@ export class TerminalRuntimeManager {
     return session;
   }
 
-  async createOpenCodeTerminal(sessionId: string, config: PTYConfig): Promise<TerminalSession> {
-    logger.debug('playground', 'Creating OpenCode terminal session', { sessionId });
-    
-    // Ensure MCP servers are synced before spawning
-    await this.ensureOpenCodeMcpConfig();
-    
-    const ptyService = getPTYService();
-
-    // Fix (CA024 T-011): hardcoded path breaks on version updates / machine moves.
-    // Try candidates in order: known npm-global exe → npm .cmd shim → bare command (PATH).
-    const opencodeCandidates = [
-      'C:\\Users\\syedm\\AppData\\Roaming\\npm\\node_modules\\opencode-windows-x64\\bin\\opencode.exe',
-      'C:\\Users\\syedm\\AppData\\Roaming\\npm\\opencode.cmd',
-      'opencode.exe',
-      'opencode',
+  private async spawnWithFallbacks(
+    rawShell: string,
+    rawArgs: string[],
+    config: PTYConfig,
+  ): Promise<{ pty: PTYHandle; shell: string }> {
+    // Fix (CA024 T-015): npm installs CLI tools as .cmd/.ps1 shims which CreateProcessW
+    // cannot execute directly (os error 193 "%1 is not a valid Win32 application").
+    // Spawn attempts (first success wins):
+    //  1) direct real .exe            -> real installs
+    //  2) cmd.exe /c <shim> <args>     -> npm global .cmd shims (updated by `npm i -g`)
+    //  3) bare <name>.exe via PATH    -> when shim absent
+    //  4) bare <name> via PATH         -> final fallback
+    const attempts: Array<{ shell: string; args: string[] }> = [
+      { shell: rawShell, args: rawArgs },
+      { shell: 'cmd.exe', args: ['/d', '/s', '/c', rawShell, ...rawArgs] },
+      { shell: `${rawShell}.exe`, args: rawArgs },
+      { shell: rawShell, args: rawArgs },
     ];
-    let pty: PTYHandle | null = null;
-    let lastError = null;
-    let selectedShell = '';
 
-    for (const shell of opencodeCandidates) {
+    const env = {
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      ...(config.env || {}),
+    };
+
+    let lastError: any = null;
+    for (const attempt of attempts) {
       try {
-        logger.debug('playground', 'Attempting to spawn OpenCode', { shell });
-        // Ensure we have a default TERM variable for TUI support
-        const env = {
-          TERM: 'xterm-256color',
-          COLORTERM: 'truecolor',
-          ...(config.env || {})
-        };
-
-        pty = await ptyService.createPTY({
-          ...config,
-          env,
-          shell
-        });
-        selectedShell = shell;
-        logger.debug('playground', 'Successfully spawned OpenCode', { pid: pty.processId });
-        break;
+        logger.debug('playground', 'spawn attempt', { shell: attempt.shell, args: attempt.args });
+        const pty = await getPTYService().createPTY({ ...config, env, shell: attempt.shell, args: attempt.args });
+        logger.debug('playground', 'spawn succeeded', { shell: attempt.shell });
+        return { pty, shell: attempt.shell };
       } catch (error) {
         lastError = error;
-        logger.warn('playground', 'Failed to spawn OpenCode via shell', { shell, error: String(error) });
+        logger.warn('playground', 'spawn failed', { shell: attempt.shell, error: String(error) });
       }
     }
 
-    if (!pty) {
-      const errorMsg = `Failed to spawn OpenCode. Last error: ${lastError}`;
-      logger.error('playground', 'Failed to spawn OpenCode', { error: errorMsg });
-      throw new Error(errorMsg);
-    }
+    throw new Error(`Failed to spawn agent/command "${rawShell}". Last error: ${lastError}`);
+  }
+
+  async createOpenCodeTerminal(sessionId: string, config: PTYConfig): Promise<TerminalSession> {
+    logger.debug('playground', 'Creating OpenCode terminal session', { sessionId });
+
+    await this.ensureOpenCodeMcpConfig();
+
+    // Fix (CA024 T-015): do NOT pin the versioned user-global package path
+    // (.../opencode-windows-x64/bin/opencode.exe) — it never updates on `npm i -g`,
+    // so restarts kept launching the OLD version (e.g. 1.17.11). Resolve via PATH /
+    // npm shim instead; spawnWithFallbacks routes .cmd shims through cmd.exe to avoid
+    // os error 193.
+    const { pty, shell: selectedShell } = await this.spawnWithFallbacks('opencode', [], config);
 
     const session: TerminalSession = {
       id: sessionId,
       ptyId: pty.id,
       pid: pty.processId,
-      shell: selectedShell || 'opencode',
-      cwd: config.cwd || 'C:\\Users\\',
+      shell: selectedShell,
+      cwd: config.cwd || 'C:\\Users\\syedm',
       isActive: true,
       createdAt: new Date(),
       lastActivity: new Date()
@@ -285,58 +288,17 @@ export class TerminalRuntimeManager {
   }
 
   async createAgentTerminal(sessionId: string, config: PTYConfig & { agentLaunchCommand: string[] }): Promise<TerminalSession> {
-    logger.debug('playground', 'Creating agent terminal session', { sessionId });
+    logger.debug('playground', 'creating_agent_session', { sessionId });
 
-    const ptyService = getPTYService();
     const [rawShell, ...rawArgs] = config.agentLaunchCommand;
-
-    // Fix (CA024 T-014): npm installs CLI agents as .cmd/.ps1 shims which CreateProcessW
-    // cannot execute directly (os error 193 "not a valid Win32 application"). Try the raw
-    // command first (real .exe installs), then retry wrapped through cmd.exe.
-    const attempts: Array<{ shell: string; args: string[] }> = [
-      { shell: rawShell, args: rawArgs },
-      { shell: 'cmd.exe', args: ['/d', '/s', '/c', rawShell, ...rawArgs] },
-      { shell: 'powershell.exe', args: ['-NoProfile', '-Command', `${rawShell} ${rawArgs.join(' ')}`.trim()] },
-    ];
-
-    let pty: PTYHandle | null = null;
-    let lastError = null;
-
-    for (const attempt of attempts) {
-      try {
-        logger.debug('playground', 'Attempting to spawn agent via', { shell: attempt.shell, args: attempt.args.join(' ') });
-        const env = {
-          TERM: 'xterm-256color',
-          COLORTERM: 'truecolor',
-          ...(config.env || {})
-        };
-
-        pty = await ptyService.createPTY({
-          ...config,
-          env,
-          shell: attempt.shell,
-          args: attempt.args,
-        });
-        logger.debug('playground', 'Successfully spawned agent', { pid: pty.processId });
-        break;
-      } catch (error) {
-        lastError = error;
-        logger.warn('playground', 'Failed to spawn agent via shell', { shell: attempt.shell, error: String(error) });
-      }
-    }
-
-    if (!pty) {
-      const errorMsg = `Failed to spawn agent. Last error: ${lastError}`;
-      logger.error('playground', 'Failed to spawn agent', { error: errorMsg });
-      throw new Error(errorMsg);
-    }
+    const { pty, shell: selectedShell } = await this.spawnWithFallbacks(rawShell, rawArgs, config);
 
     const session: TerminalSession = {
       id: sessionId,
       ptyId: pty.id,
       pid: pty.processId,
-      shell: config.agentLaunchCommand[0] || 'agent',
-      cwd: config.cwd || 'C:\\Users\\',
+      shell: selectedShell,
+      cwd: config.cwd || 'C:\\Users\\syedm',
       isActive: true,
       createdAt: new Date(),
       lastActivity: new Date()
