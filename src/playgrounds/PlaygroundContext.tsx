@@ -235,10 +235,14 @@ export function usePlaygroundState() {
 export function PlaygroundProvider({ children }: { children: React.ReactNode }) {
   const [tabs, setTabs] = useState<TabInstance[]>(() => {
     const loaded = loadTabs('normal');
-    const hasManager = loaded.some(t => t.type === PlaygroundType.AGENT_MANAGER);
-    if (!hasManager) loaded.splice(1, 0, makeAgentManagerTab());
-    const hasOpenCode = loaded.some(t => t.type === PlaygroundType.OPENCODE);
-    if (!hasOpenCode) loaded.splice(2, 0, makeOpenCodeTab(1));
+    // Agents launcher moved to title-bar button (CA024 T-016) — don't force an AGENT_MANAGER
+    // tab into the strip; keep only terminal/opencode tabs by default.
+    if (!loaded.some(t => t.type === PlaygroundType.OPENCODE)) {
+      loaded.splice(1, 0, makeOpenCodeTab(1));
+    }
+    if (!loaded.some(t => t.type === PlaygroundType.TERMINAL)) {
+      loaded.push(makeTerminalTab(1));
+    }
     return loaded;
   });
   const [viewState, setViewState] = useState<ViewState>(() => loadViewState());

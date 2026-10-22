@@ -1,11 +1,12 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { Code, Plus, X, Eye, EyeOff, RefreshCw, ChevronUp, ChevronDown, Link2 } from 'lucide-react';
+import { Code, Plus, X, Eye, EyeOff, RefreshCw, ChevronUp, ChevronDown, Link2, Bot } from 'lucide-react';
 import { PlaygroundType } from '../domain/PlaygroundTypes';
 import AgentManagerPanel from './AgentManagerPanel';
 import { ViewManager } from '../features/viewer/ViewManager';
 import { CreateViewDialog } from '../features/viewer/CreateViewDialog';
 import { usePlaygroundState } from './PlaygroundContext';
 import { taqwinDataService } from '../services/data/TaqwinDataService';
+import { playgroundSDK } from '../services/playground/PlaygroundSDK';
 import { formatDateTime } from '../utils/datetime';
 
 interface PlaygroundContainerProps {
@@ -68,6 +69,9 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
 
   const activeTab = tabs.find(t => t.id === viewState.panel.activeTabId);
 
+  // Agents quick-access (CA024 T-016): moved out of the tab strip into a title-bar button.
+  const [showAgents, setShowAgents] = useState(false);
+
   // Auto-uncollapse when Agents tab is active — content must never be hidden for AgentManagerPanel
   useEffect(() => {
     if (activeTab?.type === PlaygroundType.AGENT_MANAGER) {
@@ -79,6 +83,18 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
     <div className="flex flex-col flex-1 min-h-0 bg-gray-900">
       <div className="flex items-center justify-between bg-gray-800 border-b border-gray-700 select-none flex-shrink-0">
         <div className="flex items-center overflow-x-auto">
+          <button
+            onClick={() => setShowAgents(v => !v)}
+            className={`flex items-center gap-1 px-2 py-2 text-xs font-medium border-r border-gray-700 transition-colors ${
+              showAgents
+                ? 'bg-gray-900 text-white'
+                : 'bg-gray-800 text-gray-400 hover:text-white hover:bg-gray-700'
+            }`}
+            title="AI Agent Playgrounds"
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>Agents</span>
+          </button>
           {tabs.map(tab => {
             const Icon = tab.icon;
             const isActive = viewState.panel.activeTabId === tab.id;
@@ -259,6 +275,38 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
           currentSessionId={currentSessionId}
           validateSessionId={validateSessionRef}
         />
+      )}
+
+      {/* Agents quick-access overlay (CA024 T-016) */}
+      {showAgents && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-start justify-end"
+          onClick={() => setShowAgents(false)}
+        >
+          <div
+            className="w-96 h-[calc(100vh-48px)] bg-gray-900 border-l border-gray-700 shadow-2xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-2 border-b border-gray-700 flex items-center justify-between">
+              <h3 className="text-xs font-medium text-gray-200">AI Agent Playgrounds</h3>
+              <button
+                onClick={() => setShowAgents(false)}
+                className="p-1 rounded hover:bg-gray-700 text-gray-300"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden">
+              <AgentManagerPanel
+                sdk={playgroundSDK}
+                onLaunch={(agent) => {
+                  setShowAgents(false);
+                  launchAgent(agent);
+                }}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

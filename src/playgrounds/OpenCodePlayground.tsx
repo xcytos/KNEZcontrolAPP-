@@ -1,5 +1,4 @@
 import React, { useRef } from 'react';
-import { Activity } from 'lucide-react';
 import '@xterm/xterm/css/xterm.css';
 import { useTerminal } from './useTerminal';
 import { PlaygroundSDK } from '../services/playground/PlaygroundSDK';
@@ -55,7 +54,7 @@ export const OpenCodePlayground: React.FC<OpenCodePlaygroundProps> = ({
   const terminalRef = useRef<HTMLDivElement>(null);
   const resolvedCwd = resolveOpenCodeCwd(config);
 
-  const { pid, status, sessionId, isConnected, refreshTerminal } = useTerminal({
+  const { isConnected } = useTerminal({
     terminalRef,
     sessionIdPrefix: 'opencode-',
     theme: opencodeTheme,
@@ -70,65 +69,9 @@ export const OpenCodePlayground: React.FC<OpenCodePlaygroundProps> = ({
     deps: [resolvedCwd],
   });
 
-  const statusColor = status === 'connected' ? '#3fb950' :
-    status === 'spawning' ? '#d29922' : '#f85149';
-
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', backgroundColor: '#000000', position: 'relative' }}>
       <span style={{ position: 'absolute', top: 0, left: 4, fontSize: 8, color: '#ff4444', fontWeight: 'bold', zIndex: 'var(--z-tooltip)' }}>⬤OPENCODE</span>
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '8px 16px',
-        backgroundColor: '#111111',
-        borderBottom: '1px solid #333333',
-        height: '36px',
-        flexShrink: 0,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <span style={{ fontSize: '13px', fontWeight: 600, color: '#ffffff' }}>OpenCode AI TUI</span>
-          <span style={{ fontSize: '12px', color: '#8b949e', fontFamily: 'monospace' }}>
-            PID {pid || '...'}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <button
-            onClick={refreshTerminal}
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              backgroundColor: '#333333',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-            }}
-            title="Force Refit"
-          >
-            <Activity size={12} />
-            Refresh UI
-          </button>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              backgroundColor: statusColor,
-              boxShadow: status === 'connected' ? '0 0 8px rgba(63, 185, 80, 0.4)' : 'none',
-            }} />
-            <span style={{ fontSize: '12px', color: '#8b949e', textTransform: 'capitalize' }}>
-              {status}
-            </span>
-          </div>
-        </div>
-      </div>
-
       <div style={{
         flex: 1,
         overflow: 'hidden',
@@ -160,8 +103,6 @@ export const OpenCodePlayground: React.FC<OpenCodePlaygroundProps> = ({
           <span style={{ color: isConnected ? '#3fb950' : '#8b949e' }}>
             {isConnected ? 'PTY CONNECTED' : 'PTY DISCONNECTED'}
           </span>
-          <span>•</span>
-          <span>{sessionId || 'no session'}</span>
         </div>
       </div>
     </div>
