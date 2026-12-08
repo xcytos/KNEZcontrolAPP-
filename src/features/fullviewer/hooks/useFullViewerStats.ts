@@ -57,6 +57,9 @@ export function useFullViewerStats(sessionId?: string) {
       }
     };
     load();
+    // Live-refresh every 10s so the panel's "Live updates every 10s" claim holds
+    const interval = setInterval(load, 10000);
+    return () => clearInterval(interval);
   }, [sessionId]);
 
   return { sessionMetrics, statusBarMetrics, loading, error };

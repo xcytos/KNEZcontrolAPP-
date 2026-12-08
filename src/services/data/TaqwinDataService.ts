@@ -119,6 +119,39 @@ export interface GitStats {
   is_valid_repo: boolean;
 }
 
+/**
+ * T-VAL-01: per-session document count from TAQWIN's own session_state
+ * doc_registry stamp — the local fallback while Postgres (the primary
+ * document source, same getSessionDocuments logic the FullViewer/timeline
+ * use) is unreachable. Handles BOTH registry shapes per F-012:
+ * dict {documents_created/updated:[{doc_id}]} and legacy list [{doc_id,...}].
+ */
+function docRegistryCount(sessionState: unknown): number | undefined {
+  if (typeof sessionState !== 'string' || !sessionState) return undefined;
+  try {
+    const parsed = JSON.parse(sessionState);
+    const reg = parsed?.doc_registry;
+    if (!reg) return undefined;
+    const ids = new Set<string>();
+    const collect = (arr: unknown) => {
+      if (!Array.isArray(arr)) return;
+      for (const entry of arr) {
+        const id = entry && typeof entry === 'object' ? (entry as { doc_id?: string }).doc_id : undefined;
+        if (id) ids.add(id);
+      }
+    };
+    if (Array.isArray(reg)) {
+      collect(reg); // legacy list shape
+    } else if (typeof reg === 'object') {
+      collect((reg as { documents_created?: unknown }).documents_created);
+      collect((reg as { documents_updated?: unknown }).documents_updated);
+    }
+    return ids.size;
+  } catch {
+    return undefined;
+  }
+}
+
 export class TaqwinDataService {
   private static instance: TaqwinDataService;
   private dbPath: string = TAQWIN_DB_PATH;
@@ -158,11 +191,33 @@ export class TaqwinDataService {
       });
 
       if (response.success && response.data) {
+        // T-CPSTAT: the sessions table has NO checkpoint_count column — pull
+        // real per-session counts from the checkpoints table in ONE aggregate
+        // so every list row can show its own checkpoint stat.
+        const checkpointCounts = new Map<string, number>();
+        let cpQueryOk = false;
+        try {
+          const cpResponse = await invoke<DatabaseResponse<any[]>>('sqlite_execute_query', {
+            dbPath: this.dbPath,
+            query:
+              'SELECT session_id, COUNT(*) AS cnt FROM checkpoints GROUP BY session_id',
+          });
+          if (cpResponse.success && Array.isArray(cpResponse.data)) {
+            cpResponse.data.forEach((row: any) =>
+              checkpointCounts.set(row.session_id, Number(row.cnt) || 0),
+            );
+            cpQueryOk = true;
+          }
+        } catch (error) {
+          console.warn('[TaqwinDataService] Checkpoint count aggregate failed:', error);
+        }
+
         // Enrich sessions with computed connection state
         return response.data.map((session: any) => {
+          const sessionId = session.session_id || session.id;
           const enriched: SessionListItem = {
-            id: session.session_id || session.id,
-            session_id: session.session_id || session.id,
+            id: sessionId,
+            session_id: sessionId,
             display_id: session.display_id,
             name: session.name,
             session_type: session.type || session.session_type,
@@ -175,6 +230,13 @@ export class TaqwinDataService {
             summary: session.summary,
             file_count: session.file_count,
             event_count: session.event_count,
+            // Sessions absent from the GROUP BY genuinely have zero checkpoints;
+            // left undefined only when the aggregate query itself failed.
+            checkpoint_count: cpQueryOk ? checkpointCounts.get(sessionId) ?? 0 : undefined,
+            // T-VAL-01: local doc-registry fallback (Postgres is the primary
+            // source and unreachable right now — same values FullView/timeline
+            // get from getSessionDocuments when PG is up).
+            document_count: docRegistryCount(session.session_state),
             last_heartbeat_at: session.last_heartbeat_at,
             heartbeat_timeout_seconds: session.heartbeat_timeout_seconds,
             client_metadata: session.client_metadata,
@@ -278,7 +340,15 @@ export class TaqwinDataService {
    */
   async getSessionCounts(sessionId: string): Promise<Record<string, number>> {
     const hierarchy = await this.getSessionHierarchy(sessionId);
-    
+
+    // Documents live in PostgreSQL, not the SQLite hierarchy (T-DASH-02)
+    let documents = 0;
+    try {
+      documents = (await this.getSessionDocuments(sessionId)).length;
+    } catch {
+      documents = 0;
+    }
+
     return {
       checkpoints: hierarchy.checkpoints.length,
       events: hierarchy.events.length,
@@ -287,6 +357,7 @@ export class TaqwinDataService {
       patterns: hierarchy.patterns.length,
       files: hierarchy.files.length,
       memories: hierarchy.memories.length,
+      documents,
     };
   }
 
@@ -557,6 +628,9 @@ export class TaqwinDataService {
               ...session,
               checkpoint_count: counts.checkpoints,
               event_count: counts.events,
+              // T-CPSTAT: documents were missing here while the sibling counts
+              // were set — getSessionCounts().documents exists (Postgres).
+              document_count: counts.documents,
             };
           } catch (error) {
             console.warn(`[TaqwinDataService] Failed to get counts for session ${session.session_id}:`, error);

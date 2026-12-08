@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { Code, Plus, X, Eye, EyeOff, RefreshCw, ChevronUp, ChevronDown, Link2, Bot } from 'lucide-react';
+import { Code, Plus, X, Eye, EyeOff, RefreshCw, ChevronUp, ChevronDown, Link2, Bot, Minimize2 } from 'lucide-react';
 import { PlaygroundType } from '../domain/PlaygroundTypes';
 import AgentManagerPanel from './AgentManagerPanel';
 import { ViewManager } from '../features/viewer/ViewManager';
@@ -41,12 +41,14 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
     meta?: { sessionDisplayId?: string; sessionNameSnapshot?: string },
   ) => {
     if (!sessionId) return;
-    const playgroundTabs = tabs.map(t => ({
-      type: t.type as 'terminal' | 'opencode' | 'agent',
-      label: t.label,
-      agentId: t.agentId,
-      agentSessionId: t.agentSessionId,
-    }));
+    const playgroundTabs = tabs
+      .filter(t => t.type !== PlaygroundType.AGENT_MANAGER)
+      .map(t => ({
+        type: t.type as 'terminal' | 'opencode' | 'agent',
+        label: t.label,
+        agentId: t.agentId,
+        agentSessionId: t.agentSessionId,
+      }));
     ViewManager.create(name, sessionId, projectId, playgroundTabs, undefined, {
       ...meta,
       verifiedAt: new Date().toISOString(),
@@ -69,10 +71,53 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
 
   const activeTab = tabs.find(t => t.id === viewState.panel.activeTabId);
 
-  // Agents quick-access (CA024 T-016): moved out of the tab strip into a title-bar button.
+  // Agents quick-access (CA024 T-016): launcher lives in the FullViewer Toolbar
+  // lens header; the side-panel drawer is the DEFAULT load path.
   const [showAgents, setShowAgents] = useState(false);
 
-  // Auto-uncollapse when Agents tab is active — content must never be hidden for AgentManagerPanel
+  // Tab the user was on before entering the Agents full view — restored on exit.
+  const agentsPrevTabRef = useRef<string | null>(null);
+  const activeTabIdRef = useRef(viewState.panel.activeTabId);
+  activeTabIdRef.current = viewState.panel.activeTabId;
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+
+  const exitAgentsFullView = useCallback(() => {
+    const fallback = tabsRef.current.find(t => t.type !== PlaygroundType.AGENT_MANAGER)?.id ?? null;
+    const target = agentsPrevTabRef.current && agentsPrevTabRef.current !== 'agent-manager'
+      ? agentsPrevTabRef.current
+      : fallback;
+    if (target) selectTab(target);
+  }, [selectTab]);
+
+  // Lens-header buttons (Toolbar) talk to this container via window events.
+  useEffect(() => {
+    const onToggleAgents = () => setShowAgents(v => !v);
+    const onAgentsFullView = () => {
+      const current = activeTabIdRef.current;
+      if (current && current !== 'agent-manager') {
+        agentsPrevTabRef.current = current;
+      }
+      setShowAgents(false);
+      selectTab('agent-manager');
+    };
+    window.addEventListener('playground:toggle-agents', onToggleAgents);
+    window.addEventListener('playground:agents-fullview', onAgentsFullView);
+    return () => {
+      window.removeEventListener('playground:toggle-agents', onToggleAgents);
+      window.removeEventListener('playground:agents-fullview', onAgentsFullView);
+    };
+  }, [selectTab]);
+
+  // Broadcast panel/full-view state so the Toolbar header buttons can show active styling.
+  const isAgentsFullView = activeTab?.type === PlaygroundType.AGENT_MANAGER;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('playground:agents-state', {
+      detail: { open: showAgents, fullView: isAgentsFullView },
+    }));
+  }, [showAgents, isAgentsFullView]);
+
+  // Auto-uncollapse when the Agents full view is active — content must never be hidden for AgentManagerPanel
   useEffect(() => {
     if (activeTab?.type === PlaygroundType.AGENT_MANAGER) {
       setPanelCollapsed(false);
@@ -83,19 +128,7 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
     <div className="flex flex-col flex-1 min-h-0 bg-gray-900">
       <div className="flex items-center justify-between bg-gray-800 border-b border-gray-700 select-none flex-shrink-0">
         <div className="flex items-center overflow-x-auto">
-          <button
-            onClick={() => setShowAgents(v => !v)}
-            className={`flex items-center gap-1 px-2 py-2 text-xs font-medium border-r border-gray-700 transition-colors ${
-              showAgents
-                ? 'bg-gray-900 text-white'
-                : 'bg-gray-800 text-gray-400 hover:text-white hover:bg-gray-700'
-            }`}
-            title="AI Agent Playgrounds"
-          >
-            <Bot className="w-3.5 h-3.5" />
-            <span>Agents</span>
-          </button>
-          {tabs.map(tab => {
+          {tabs.filter(tab => tab.type !== PlaygroundType.AGENT_MANAGER).map(tab => {
             const Icon = tab.icon;
             const isActive = viewState.panel.activeTabId === tab.id;
             return (
@@ -169,10 +202,32 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
             <div className="flex-1 relative bg-gray-900 min-h-0">
               {/* Always render viewport div so overlay has a positioning reference */}
               <div ref={handleViewportRef} className="absolute inset-0" />
-              {/* Overlay AgentManagerPanel on top when that tab is active */}
+              {/* Full-page Agents view — reached via the lens-header full-view icon (tab chip is hidden) */}
               {activeTab?.type === PlaygroundType.AGENT_MANAGER && (
-                <div className="absolute inset-0 z-10">
-                  <AgentManagerPanel sdk={undefined as any} onLaunch={launchAgent} />
+                <div className="absolute inset-0 z-10 flex flex-col bg-gray-900">
+                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-gray-700 bg-gray-800 flex-shrink-0 select-none">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-gray-200">
+                      <Bot className="w-3.5 h-3.5" />
+                      Agents — full view
+                    </span>
+                    <button
+                      onClick={exitAgentsFullView}
+                      className="p-1 rounded hover:bg-gray-700 text-gray-300"
+                      title="Exit full view"
+                      aria-label="Exit Agents full view"
+                    >
+                      <Minimize2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-hidden min-h-0">
+                    <AgentManagerPanel
+                      sdk={undefined as any}
+                      onLaunch={(agent) => {
+                        exitAgentsFullView();
+                        launchAgent(agent);
+                      }}
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -185,7 +240,7 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
               Active Tabs
             </div>
             <div className="overflow-y-auto p-2" style={{ maxHeight: '40%' }}>
-              {tabs.map(tab => {
+              {tabs.filter(tab => tab.type !== PlaygroundType.AGENT_MANAGER).map(tab => {
                 const Icon = tab.icon;
                 const isActive = viewState.panel.activeTabId === tab.id;
                 return (

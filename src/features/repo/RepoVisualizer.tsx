@@ -39,6 +39,14 @@ export const RepoVisualizer = ({ projects = [], dbPath, allSessions = [], curren
   const [refreshKey, setRefreshKey] = useState(0);
   const [repoType, setRepoType] = useState<'git' | 'filesystem' | 'none'>('none');
 
+  // Feed the FullViewer `filedetail` right panel when a file is picked (T-DASH-04)
+  const handleFileSelect = (node: FileNodeData) => {
+    setSelectedNode(node);
+    window.dispatchEvent(new CustomEvent('fullviewer:file-selected', {
+      detail: { name: node.name, path: node.path, type: node.type, size: node.size },
+    }));
+  };
+
   const projectOptions = useMemo(() => {
     return projects
       .filter(p => p.project_path)
@@ -292,7 +300,7 @@ export const RepoVisualizer = ({ projects = [], dbPath, allSessions = [], curren
                 files={fileTree}
                 sessionFileMap={sessionDisplayMap}
                 currentSessionId={currentSessionId}
-                onFileSelect={setSelectedNode}
+                onFileSelect={handleFileSelect}
                 selectedPath={selectedNode?.path}
               />
             </div>
@@ -311,7 +319,7 @@ export const RepoVisualizer = ({ projects = [], dbPath, allSessions = [], curren
             files={fileTree}
             sessionFileMap={sessionDisplayMap}
             currentSessionId={currentSessionId}
-            onFileSelect={setSelectedNode}
+            onFileSelect={handleFileSelect}
           />
         )}
       </div>

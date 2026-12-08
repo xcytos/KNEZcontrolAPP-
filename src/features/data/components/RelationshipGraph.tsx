@@ -11,7 +11,8 @@ import ReactFlow, {
   MarkerType,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { X, Network } from 'lucide-react';
+import type { ReactFlowInstance } from 'reactflow';
+import { X, Network, GitBranch, Share2, Layers } from 'lucide-react';
 import { Project, SessionListItem } from '../../../services/data/TaqwinDataService';
 import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
@@ -30,6 +31,28 @@ interface RelationshipGraphProps {
   hideHeader?: boolean;
   /** show a spinner instead of the canvas while the host is still loading data */
   loading?: boolean;
+  /** Bridge-layer scope token (T-GRAPH-03): when it changes, the canvas
+   *  animates fitView onto the new (possibly narrowed) node set. */
+  focusKey?: string;
+  /** Node ids to ring (same yellow ring as search matches) — the bridge's
+   *  emphasized selection (T-INT-02). */
+  highlightIds?: string[];
+  /** When set, the animated fitView frames ONLY these nodes (focus on the
+   *  selection) instead of the whole scope (T-INT-02). */
+  fitNodeIds?: string[];
+  /** T-MSW-01: 'single' = only the selected project's sessions; 'multi' =
+   *  every project in the current scope shows its sessions. */
+  sessionMode?: 'single' | 'multi';
+  /** T-MSW-02: header switch callback — provided only by the graph-lens
+   *  instance (dashboard sub-tab / THV overlay stay single-mode). */
+  onSessionModeChange?: (mode: 'single' | 'multi') => void;
+  /** T-MSW-02: fired when a project BLOCK is clicked — the host locks focus
+   *  so the clicked project's sessions open (same as a hierarchy-list click). */
+  onProjectFocus?: (projectId: string) => void;
+  /** T-VAL-02: TRUE per-project counts from the host's FULL data (not the
+   *  scoped render set) — keeps badges truthful at any session-visibility
+   *  scope. Absent → falls back to scoped-derived counts (dashboard/overlay). */
+  projectStats?: Record<string, { sessions: number; documents: number }>;
   onNavigateToProject?: (projectId: string) => void;
   onNavigateToSession?: (sessionId: string, projectId: string) => void;
   onNavigateToDocument?: (documentId: string) => void;
@@ -51,12 +74,15 @@ const nodeTypes = {
 };
 
 // True rendered node dimensions (must match nodes/*.tsx widths)
+// T-GAP-01: heights updated after T-TEXT-01 enlarged the typography — the old
+// 120/115 reservations left ~10px gaps under the new card sizes (the
+// "overlapped" default view). Gaps widened for clear separation.
 const PROJECT_W = 220;
-const PROJECT_H = 120;
+const PROJECT_H = 170;
 const SESSION_W = 180;
-const SESSION_H = 115;
-const SIBLING_GAP = 70; // horizontal gap between sibling subtrees
-const LEVEL_GAP = 56; // vertical gap parent block -> next block
+const SESSION_H = 135;
+const SIBLING_GAP = 96; // horizontal gap between sibling subtrees
+const LEVEL_GAP = 64; // vertical gap parent block -> next block
 const SESSION_ROW_GAP = 48; // horizontal gap between session CELLS in a row
 const SESSIONS_PER_ROW = 3; // wrap sessions into rows of max 3
 const SESSION_ROW_GAP_V = 44; // vertical gap between wrapped session rows
@@ -64,9 +90,9 @@ const SESSION_ROW_GAP_V = 44; // vertical gap between wrapped session rows
 const DOCLIST_W = 180;
 const DOCLIST_SIDE_GAP = 14; // horizontal gap between session and its side doc box
 const DOCLIST_BELOW_GAP = 18; // vertical gap session -> doc box placed below
-const DOCLIST_HEADER_H = 26;
-const DOCLIST_ROW_H = 18;
-const DOCLIST_MORE_H = 16;
+const DOCLIST_HEADER_H = 30; // matches text-xs header row (T-TEXT-01)
+const DOCLIST_ROW_H = 28; // matches text-xs rows with py-1 (T-TEXT-01)
+const DOCLIST_MORE_H = 18;
 const DOCLIST_PAD = 10;
 const DOCLIST_MAX_ROWS = 4;
 
@@ -77,6 +103,17 @@ const estimateDocListHeight = (docCount: number): number => {
   return DOCLIST_PAD + DOCLIST_HEADER_H + rows + more + DOCLIST_PAD;
 };
 
+/** Real rendered size of a node (must match nodes/*.tsx widths/heights). */
+const nodeSize = (n: Node): { w: number; h: number } => {
+  if (n.type === 'project') return { w: PROJECT_W, h: PROJECT_H };
+  if (n.type === 'session') return { w: SESSION_W, h: SESSION_H };
+  const docs = (n.data?.documents as unknown[]) || [];
+  return {
+    w: DOCLIST_W,
+    h: estimateDocListHeight(docs.length) || DOCLIST_HEADER_H + DOCLIST_PAD * 2,
+  };
+};
+
 export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   projects,
   allSessions,
@@ -85,6 +122,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   variant = 'overlay',
   hideHeader = false,
   loading = false,
+  focusKey,
+  highlightIds,
+  fitNodeIds,
+  sessionMode = 'single',
+  onSessionModeChange,
+  onProjectFocus,
+  projectStats,
   onNavigateToProject,
   onNavigateToSession,
   onNavigateToDocument,
@@ -95,6 +139,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [showDocuments, setShowDocuments] = useState(false); // Hide documents by default for cleaner view
   const [orphanFilter, setOrphanFilter] = useState<'none' | 'sessions' | 'documents'>('none');
   const [searchQuery, setSearchQuery] = useState('');
+  // T-LAY-01: 'tree' = current org-chart pattern; 'spider' = radial web layout
+  const [layoutMode, setLayoutMode] = useState<'tree' | 'spider'>('tree');
   // Internal doc selection — works even when hosts don't wire onNavigateToDocument
   const [selectedDoc, setSelectedDoc] = useState<{
     doc: Document;
@@ -199,8 +245,11 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         position: { x: nodeX, y },
         data: {
           project,
-          sessionCount: projectSessions.length,
-          documentCount: projectDocCount,
+          // T-VAL-02: prefer TRUE counts from the host's full data — scoped
+          // counts read 0 at the default single-session scope.
+          sessionCount: projectStats?.[projectId]?.sessions ?? projectSessions.length,
+          documentCount: projectStats?.[projectId]?.documents ?? projectDocCount,
+          childCount: (project.children || []).length,
           onNavigate: () => navRef.current.onNavigateToProject?.(projectId),
         },
       });
@@ -250,7 +299,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               position: { x: sx, y: rowTopY },
               data: {
                 session,
-                documentCount: (docsBySession.get(sessionId) || []).length,
+                // PG count first, then the session_state doc_registry fallback
+                documentCount:
+                  (docsBySession.get(sessionId) || []).length || session.document_count || 0,
                 onNavigate: () =>
                   navRef.current.onNavigateToSession?.(sessionId, projectId),
               },
@@ -370,17 +421,200 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
     return { nodes, edges, stats, orphanSessionIds, orphanDocumentIds };
     // NOTE: navigation callbacks intentionally excluded — read through navRef
-  }, [projects, allSessions, allDocuments, showDocuments]);
+  }, [projects, allSessions, allDocuments, showDocuments, projectStats]);
+
+  // T-LAY-01: Spider (radial) layout — zero-dependency re-position pass over
+  // the tree structure (BFS depth → concentric rings, recursive angular
+  // sectors per subtree — the ELK-radial / custom-radial pattern from the
+  // layout research: Dagre/D3/ELK all considered, none needed as a dep).
+  const displayNodes = useMemo(() => {
+    if (layoutMode !== 'spider') return initialNodes;
+
+    const outgoing = new Map<string, string[]>();
+    const hasParent = new Set<string>();
+    for (const e of initialEdges) {
+      if (!outgoing.has(e.source)) outgoing.set(e.source, []);
+      outgoing.get(e.source)!.push(e.target);
+      hasParent.add(e.target);
+    }
+    const roots = initialNodes.filter(n => !hasParent.has(n.id)).map(n => n.id);
+    if (roots.length === 0) return initialNodes;
+
+    const RING = 300; // radial gap per depth (fits 170-high project blocks + gap)
+    const pos = new Map<string, { x: number; y: number }>();
+
+    // T-SPFAN (corrected): the short/med/long tiers are about SESSIONS inside
+    // one project's fan, NOT project branches. Projects sit at the uniform
+    // depth base (arcFloor keeps angular spacing, parentRadius keeps rings
+    // monotonic); only big session fans stagger across radii below.
+    const placeChildren = (
+      parentId: string,
+      sectorStart: number,
+      sectorSpan: number,
+      depth: number,
+      parentRadius: number,
+    ) => {
+      const children = outgoing.get(parentId) ?? [];
+      if (children.length === 0) return;
+      const childSpan = sectorSpan / children.length;
+      const arcFloor = (PROJECT_W + 90) / Math.max(childSpan, 0.01);
+      const baseRadius = Math.max(depth * RING, arcFloor, parentRadius + RING * 0.55);
+
+      // Partition: sessions claim the first angular slice, child projects /
+      // doc-lists follow (per-child slice width stays identical to before).
+      const sessionKids = children.filter(id => id.startsWith('session-'));
+      const otherKids = children.filter(id => !id.startsWith('session-'));
+      const sessionSector =
+        sessionKids.length > 0 ? sectorSpan * (sessionKids.length / children.length) : 0;
+      const otherSector = sectorSpan - sessionSector;
+
+      const n = sessionKids.length;
+      if (n > 0) {
+        // T-PHYLLO: layered phyllotaxis (golden-angle) session fan.
+        //  • LAYER0 is the SHORT first layer — compact, clears the parent.
+        //  • capacity = how many blocks FIT on layer0 with minimal gaps,
+        //    calculated from the sector geometry (full-circle fan at LAYER0
+        //    ≈180 → exactly 5; shared half-sector → fewer — testcase3).
+        //  • overflow sessions move to the next layer ABOVE
+        //    (LAYER0 + layer*80) — testcase2: 10 sessions, capacity 5 →
+        //    5 stay short, the next 5 sit above them.
+        //  • angles use ≈137.5° golden-angle increments (Vogel spiral), so
+        //    each block lands BETWEEN the previous layer's instead of
+        //    radially aligned (the required pattern).
+        const ARC_GAP = 24; // minimal arc budget per block at layer0
+        const LAYER0 = Math.max(parentRadius + 90, baseRadius * 0.6);
+        const capacity = Math.max(
+          2,
+          Math.min(12, Math.floor((sessionSector * LAYER0) / (SESSION_W + ARC_GAP))),
+        );
+        const LAYER_GAP = 80; // minimal radial step between layers
+        const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ≈ 137.5°
+        const childSector = sessionSector / n;
+        sessionKids.forEach((sid, i) => {
+          const layer = Math.floor(i / capacity);
+          const angle = sectorStart + ((i * GOLDEN) % sessionSector);
+          const radius = LAYER0 + layer * LAYER_GAP;
+          pos.set(sid, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
+          placeChildren(sid, angle - childSector / 2, childSector, depth + 1, radius);
+        });
+      }
+
+      otherKids.forEach((cid, i) => {
+        const span = otherSector / Math.max(otherKids.length, 1);
+        const angle = sectorStart + sessionSector + (i + 0.5) * span;
+        pos.set(cid, { x: Math.cos(angle) * baseRadius, y: Math.sin(angle) * baseRadius });
+        placeChildren(cid, sectorStart + sessionSector + i * span, span, depth + 1, baseRadius);
+      });
+    };
+
+    if (roots.length === 1) {
+      // True spider: single root at the exact center, legs radiate outward.
+      pos.set(roots[0], { x: 0, y: 0 });
+      placeChildren(roots[0], -Math.PI / 2, Math.PI * 2, 1, 0);
+    } else {
+      // Forest: roots share an inner ring sized so every root block gets a
+      // full block-width of arc (T-GAP-02).
+      const sector = (Math.PI * 2) / roots.length;
+      const rootRadius = Math.max(RING * 0.55, (roots.length * (PROJECT_W + 90)) / (Math.PI * 2));
+      roots.forEach((rootId, i) => {
+        const start = -Math.PI / 2 + i * sector;
+        const angle = start + sector / 2;
+        pos.set(rootId, { x: Math.cos(angle) * rootRadius, y: Math.sin(angle) * rootRadius });
+        placeChildren(rootId, start, sector, 1, rootRadius);
+      });
+    }
+
+    return initialNodes.map(n => {
+      const p = pos.get(n.id);
+      if (!p) return n;
+      const { w, h } = nodeSize(n);
+      return { ...n, position: { x: p.x - w / 2, y: p.y - h / 2 } };
+    });
+  }, [layoutMode, initialNodes, initialEdges]);
+
+  // Spider legs: straight radiating edges instead of orthogonal step routing.
+  // T-EDGE-01: ALSO attach each end on the side FACING the other node — the
+  // line leaves the source's near edge and enters the target's near edge, so
+  // it never passes through either block (replaces the old top/bottom-center
+  // default-handle behavior; top-center only remains when the target really
+  // is above). Runs on the FINAL displayNodes positions, so it holds for both
+  // tree and spider layouts.
+  const displayEdges = useMemo(() => {
+    const base =
+      layoutMode === 'spider'
+        ? initialEdges.map(e => ({ ...e, type: 'straight' as const }))
+        : initialEdges;
+
+    const centerOf = new Map<string, { x: number; y: number }>();
+    for (const n of displayNodes) {
+      const { w, h } = nodeSize(n);
+      centerOf.set(n.id, { x: n.position.x + w / 2, y: n.position.y + h / 2 });
+    }
+
+    return base.map(e => {
+      const sc = centerOf.get(e.source);
+      const tc = centerOf.get(e.target);
+      if (!sc || !tc) return e;
+      const dx = tc.x - sc.x;
+      const dy = tc.y - sc.y;
+      let sourceHandle: string;
+      let targetHandle: string;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        sourceHandle = dx >= 0 ? 's-right' : 's-left';
+        targetHandle = dx >= 0 ? 't-left' : 't-right';
+      } else {
+        sourceHandle = dy >= 0 ? 's-bottom' : 's-top';
+        targetHandle = dy >= 0 ? 't-top' : 't-bottom';
+      }
+      return { ...e, sourceHandle, targetHandle };
+    });
+  }, [layoutMode, initialEdges, displayNodes]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
 
-  // Re-sync graph when underlying data changes (fixes stale-node bug).
-  // User-dragged positions are discarded on data change — data is truth.
+  // Fresh-read refs for the bridge fitView effect: the 60ms timer must see
+  // the LATEST synced nodes / fit target ids, not the render that scheduled it.
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const fitIdsRef = useRef(fitNodeIds);
+  fitIdsRef.current = fitNodeIds;
+
+  // Re-sync graph when underlying data or layout mode changes (fixes stale-node
+  // bug). User-dragged positions are discarded on data change — data is truth.
   useEffect(() => {
-    setNodes(initialNodes);
-    setEdges(initialEdges);
-  }, [initialNodes, initialEdges, setNodes, setEdges]);
+    setNodes(displayNodes);
+    setEdges(displayEdges);
+  }, [displayNodes, displayEdges, setNodes, setEdges]);
+
+  // Bridge layer (T-GRAPH-03 / T-INT-02): animate fitView when the focus
+  // scope OR the layout mode changes. Runs AFTER the re-sync effect above so
+  // the new layout is applied; when fitNodeIds is set, frame ONLY those nodes
+  // (the selection stays centered) with a sane maxZoom, else frame the whole
+  // scope. T-TIER-02: minZoom floor keeps node text legible.
+  const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
+  const layoutSignal = `${focusKey ?? ''}|${layoutMode}`;
+  const prevFocusKeyRef = useRef(layoutSignal);
+  useEffect(() => {
+    if (prevFocusKeyRef.current === layoutSignal) return;
+    prevFocusKeyRef.current = layoutSignal;
+    const timer = window.setTimeout(() => {
+      const instance = rfInstanceRef.current;
+      if (!instance) return;
+      const base = { duration: 400, padding: 0.15, minZoom: 0.55 };
+      const fitIds = fitIdsRef.current;
+      if (fitIds && fitIds.length > 0) {
+        const idSet = new Set(fitIds);
+        const targets = nodesRef.current.filter(n => idSet.has(n.id));
+        if (targets.length > 0) {
+          instance.fitView({ ...base, nodes: targets, maxZoom: 1.5 });
+          return;
+        }
+      }
+      instance.fitView(base);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [layoutSignal]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
@@ -407,6 +641,12 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       });
     }
 
+    // Bridge emphasis (T-INT-02): ring the focused selection like a search hit
+    const highlightSet = new Set(highlightIds || []);
+    // T-MSW-03: with a PROJECT focused, every other project block sits at 25%
+    // opacity (hover restores 100% inside ProjectNode).
+    const projectFocusActive = (highlightIds || []).some(id => id.startsWith('project-'));
+
     return nodes
       .filter(node => {
         if (node.type === 'project' && !showProjects) return false;
@@ -416,12 +656,17 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if (orphanIdSet && !orphanIdSet.has(node.id.replace(/^(session|doclist)-/, ''))) return false;
         return true;
       })
-      .map(node =>
-        q && matchSet.has(node.id)
-          ? { ...node, data: { ...node.data, matched: true } }
-          : node
-      );
-  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes]);
+      .map(node => {
+        let next = node;
+        if ((q && matchSet.has(node.id)) || highlightSet.has(node.id)) {
+          next = { ...next, data: { ...next.data, matched: true } };
+        }
+        if (projectFocusActive && next.type === 'project' && !highlightSet.has(next.id)) {
+          next = { ...next, data: { ...next.data, dimmed: true } };
+        }
+        return next;
+      });
+  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds]);
 
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
@@ -434,7 +679,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
     setSelectedDoc(null);
     setSelectedNode(node);
-  }, []);
+    // T-MSW-02: clicking a project BLOCK also locks the bridge focus so that
+    // project's sessions open (same behavior as clicking it in the list).
+    if (node.type === 'project' && onProjectFocus) {
+      const projectId = node.data?.project?.project_id || node.id.replace(/^project-/, '');
+      onProjectFocus(projectId);
+    }
+  }, [onProjectFocus]);
 
   // ESC: first press clears selection, second closes (overlay only —
   // embedded graphs live inside host modals that own their ESC semantics).
@@ -561,6 +812,49 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         </div>
 
         <div className="flex items-center gap-4">
+          {/* T-MSW-02: session visibility switch — one project at a time vs
+              every project in the current scope (graph-lens instance only) */}
+          {onSessionModeChange && (
+            <button
+              onClick={() => onSessionModeChange(sessionMode === 'single' ? 'multi' : 'single')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+                sessionMode === 'multi'
+                  ? 'border-blue-500 bg-blue-600/20 text-blue-200'
+                  : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+              }`}
+              title={
+                sessionMode === 'single'
+                  ? 'Show sessions of EVERY project in the current scope (multi)'
+                  : 'Show only the selected project’s sessions (one at a time)'
+              }
+              aria-pressed={sessionMode === 'multi'}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Sessions: {sessionMode === 'multi' ? 'All' : 'One'}
+            </button>
+          )}
+          {/* T-LAY-02: layout pattern toggle — Tree (org-chart) ↔ Spider (radial) */}
+          <button
+            onClick={() => setLayoutMode(m => (m === 'tree' ? 'spider' : 'tree'))}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+              layoutMode === 'spider'
+                ? 'border-purple-500 bg-purple-600/20 text-purple-200'
+                : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+            }`}
+            title={
+              layoutMode === 'spider'
+                ? 'Switch to tree (org-chart) layout'
+                : 'Switch to spider (radial) layout'
+            }
+            aria-pressed={layoutMode === 'spider'}
+          >
+            {layoutMode === 'spider' ? (
+              <Share2 className="w-3.5 h-3.5" />
+            ) : (
+              <GitBranch className="w-3.5 h-3.5" />
+            )}
+            {layoutMode === 'spider' ? 'Spider' : 'Tree'}
+          </button>
           <input
             type="text"
             value={searchQuery}
@@ -634,9 +928,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
           onNodeDoubleClick={onNodeDoubleClick}
+          onInit={(instance) => {
+            rfInstanceRef.current = instance;
+          }}
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
           fitView
+          fitViewOptions={{ minZoom: 0.55 }}
           minZoom={0.1}
           attributionPosition="bottom-left"
           className="bg-zinc-950"
@@ -644,6 +942,26 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           <Background color="#27272a" gap={16} />
           <Controls className="bg-zinc-900 border-zinc-800" />
           <MiniMap
+            // T-INT-03: reactflow 11.11.4 defaults pannable/zoomable to FALSE
+            // (static thumbnail). Enable real navigation: mouse-drag pans the
+            // viewport, wheel/scroll zooms smoothly (zoomStep 2 ≈ 24%/notch
+            // instead of the default 10 ≈ 4x jump), and click/tap jumps the
+            // viewport to that spot. Touch-DRAG panning is library-limited to
+            // mousemove events — touch users navigate via tap-jump + pinch on
+            // the main canvas.
+            pannable
+            zoomable
+            zoomStep={2}
+            onClick={(_event, position) => {
+              const instance = rfInstanceRef.current;
+              if (instance) {
+                instance.setCenter(position.x, position.y, {
+                  zoom: instance.getZoom(),
+                  duration: 250,
+                });
+              }
+            }}
+            ariaLabel="Mini map — drag to pan, scroll to zoom, click or tap to jump"
             nodeColor={(node) => {
               if (node.type === 'project') return '#581c87';
               if (node.type === 'session') return '#1e3a8a';

@@ -515,6 +515,16 @@ pub async fn orm_get_session_hierarchy(
         .all(&db).await
         .map_err(|e| format!("Files query failed: {}", e))?;
 
+    // Learned memories are stored as a JSON array string per checkpoint
+    let mut memories: Vec<serde_json::Value> = Vec::new();
+    for c in &cp {
+        if let Some(lm) = &c.learned_memories {
+            if let Ok(items) = serde_json::from_str::<Vec<serde_json::Value>>(lm) {
+                memories.extend(items);
+            }
+        }
+    }
+
     Ok(DatabaseResponse::success(SessionHierarchy {
         session,
         checkpoints: cp,
@@ -523,7 +533,7 @@ pub async fn orm_get_session_hierarchy(
         insights: ins,
         patterns: pat,
         files: fil,
-        memories: vec![],
+        memories,
     }))
 }
 

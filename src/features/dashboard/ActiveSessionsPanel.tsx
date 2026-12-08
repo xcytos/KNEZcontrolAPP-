@@ -65,13 +65,16 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   activityScopeRef.current = activityScope;
   const currentSessionIdRef = useRef(currentSessionId);
   currentSessionIdRef.current = currentSessionId;
+  // Mirror the latest loadActivityFeed so the mount-time interval never
+  // calls a closure over the initial empty `sessions` array (T-DASH-01)
+  const loadActivityFeedRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     loadSessions();
     const interval = setInterval(() => {
       loadSessions();
       if (monitoredRef.current.size > 0 || (activityScopeRef.current === 'selected' && currentSessionIdRef.current)) {
-        loadActivityFeed();
+        loadActivityFeedRef.current?.();
       }
     }, 10000);
     return () => clearInterval(interval);
@@ -197,6 +200,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
       setLoadingActivity(false);
     }
   };
+  loadActivityFeedRef.current = loadActivityFeed;
 
   const toggleMonitor = (sessionId: string) => {
     setMonitoredSessions(prev => {

@@ -117,7 +117,13 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
         projectName: projectName ?? prev.sessionContext.projectName,
       },
     }));
-  }, [session]);
+    // Depend on the STABLE setSession/setProject callbacks, NOT the `session`
+    // context value: SessionProvider republishes its value with a new identity
+    // on every write (unmemoized + lastUpdated: Date.now()), which used to
+    // recreate this setter, bust DashboardLens.handleActivityContextChange and
+    // re-fire TaqwinHierarchicalView's context-notify effect in an infinite
+    // loop ("Maximum update depth exceeded").
+  }, [session.setSession, session.setProject]);
 
   const toggleActivityBar = useCallback(() => {
     setState(prev => ({ ...prev, showActivityBar: !prev.showActivityBar }));
@@ -145,14 +151,16 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     if (id) {
       session.setProject(id);
     }
-  }, [session]);
+    // Stable member dep — see setSessionContext for why `[session]` looped.
+  }, [session.setProject]);
 
   const setSelectedSessionId = useCallback((id: string | null) => {
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, selectedSessionId: id } }));
     if (id) {
       session.setSession(id);
     }
-  }, [session]);
+    // Stable member dep — see setSessionContext for why `[session]` looped.
+  }, [session.setSession]);
 
   const setSearchTerm = useCallback((term: string) => {
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, searchTerm: term } }));

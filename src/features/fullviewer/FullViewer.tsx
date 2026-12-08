@@ -17,7 +17,9 @@ import { useFullViewer, FullViewerProvider } from './FullViewerContext';
 import { LensErrorBoundary } from './LensErrorBoundary';
 import { useFullViewerStats } from './hooks/useFullViewerStats';
 import { LENS_ORDER, buildLocationHash, isEditableTarget, savePersistedLayout } from './navigation';
-import type { LensType } from './types';
+import type { LensType, RightPanelContent } from './types';
+
+const RIGHT_PANEL_CYCLE: RightPanelContent[] = ['none', 'agent', 'metadata', 'filedetail'];
 
 const FullViewerInner: React.FC<{
   connectionStatus: { online: boolean; isConnected: boolean; isModelReady: boolean; isDegraded: boolean };
@@ -167,7 +169,10 @@ const FullViewerInner: React.FC<{
             layoutMode={layoutMode}
             rightPanel={rightPanel}
             onCycleLayout={cycleLayoutMode}
-            onToggleRightPanel={() => setRightPanel(rightPanel === 'none' ? 'agent' : 'none')}
+            onToggleRightPanel={() => {
+              const idx = RIGHT_PANEL_CYCLE.indexOf(rightPanel);
+              setRightPanel(RIGHT_PANEL_CYCLE[(idx + 1) % RIGHT_PANEL_CYCLE.length]);
+            }}
             onRefresh={refreshAll}
             sessionContextName={sessionContext.sessionName}
           />

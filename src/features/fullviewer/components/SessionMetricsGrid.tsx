@@ -1,23 +1,23 @@
 import React from 'react';
-import { CheckCircle, Target, Lightbulb, Layers, FileText, Brain } from 'lucide-react';
+import { CheckCircle, Target, Activity, Layers, FileText, Brain } from 'lucide-react';
 
 interface SessionMetricsGridProps {
   checkpoints?: number;
   memories?: number;
   decisions?: number;
   files?: number;
-  insights?: number;
+  events?: number;
   documents?: number;
 }
 
 export const SessionMetricsGrid: React.FC<SessionMetricsGridProps> = ({
-  checkpoints = 0, memories = 0, decisions = 0, files = 0, insights = 0, documents = 0,
+  checkpoints = 0, memories = 0, decisions = 0, files = 0, events = 0, documents = 0,
 }) => {
   const metrics = [
     { icon: CheckCircle, label: 'Checkpoints', value: checkpoints, color: 'text-blue-400', bg: 'bg-blue-500/10' },
     { icon: Brain, label: 'Memories', value: memories, color: 'text-purple-400', bg: 'bg-purple-500/10' },
     { icon: Target, label: 'Decisions', value: decisions, color: 'text-orange-400', bg: 'bg-orange-500/10' },
-    { icon: Lightbulb, label: 'Insights', value: insights, color: 'text-yellow-400', bg: 'bg-yellow-500/10' },
+    { icon: Activity, label: 'Events', value: events, color: 'text-yellow-400', bg: 'bg-yellow-500/10' },
     { icon: Layers, label: 'Files', value: files, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
     { icon: FileText, label: 'Documents', value: documents, color: 'text-pink-400', bg: 'bg-pink-500/10' },
   ];

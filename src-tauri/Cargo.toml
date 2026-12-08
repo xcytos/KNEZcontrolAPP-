@@ -52,6 +52,15 @@ incremental = true
 debug = 1
 codegen-units = 256
 
+# Standard Tauri release optimizations: size + speed (CP009 builds used cargo
+# defaults; these cut binary size via LTO/strip and shrink opt-level=s).
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
 [features]
 default = []
 e2e-testing = ["tauri-plugin-playwright"]

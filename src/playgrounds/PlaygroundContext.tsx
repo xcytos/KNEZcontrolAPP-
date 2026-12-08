@@ -235,8 +235,13 @@ export function usePlaygroundState() {
 export function PlaygroundProvider({ children }: { children: React.ReactNode }) {
   const [tabs, setTabs] = useState<TabInstance[]>(() => {
     const loaded = loadTabs('normal');
-    // Agents launcher moved to title-bar button (CA024 T-016) — don't force an AGENT_MANAGER
-    // tab into the strip; keep only terminal/opencode tabs by default.
+    // Agents launcher lives in the lens header (Toolbar) and its full-page view is
+    // reached via the header's full-view icon — the agent-manager tab is KEPT in
+    // state as the full-view target but its chip is HIDDEN from the strip
+    // (PlaygroundContainer filters it), so it never renders a duplicate Agents tab.
+    if (!loaded.some(t => t.type === PlaygroundType.AGENT_MANAGER)) {
+      loaded.push(makeAgentManagerTab());
+    }
     if (!loaded.some(t => t.type === PlaygroundType.OPENCODE)) {
       loaded.splice(1, 0, makeOpenCodeTab(1));
     }

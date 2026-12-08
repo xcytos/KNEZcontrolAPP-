@@ -305,6 +305,36 @@ export class TicketRegistry {
     } catch {
       this._seedDefaultTickets();
     }
+    this._reconcileLegacyTickets();
+  }
+
+  /**
+   * T-DASH-06: ticket_001..005 were seeded as open/in_progress but the work
+   * landed long ago — force-reconcile their status (and the seeds) to match
+   * code reality so the registry stops lying.
+   */
+  private _reconcileLegacyTickets(): void {
+    const legacyResolutions: Record<string, string> = {
+      ticket_001: 'Done — useFullViewerStats.ts wires session + status-bar stats from TaqwinDataService',
+      ticket_002: 'Done — fullviewer/panels/FileDetailPanel.tsx exists and is reachable via right-panel cycle + fullviewer:file-selected',
+      ticket_003: 'Done — GraphLens loads documents through useGraphData (hardcoded allDocs removed)',
+      ticket_004: 'Done — FullViewer consumes useFullViewer/FullViewerProvider',
+      ticket_005: 'Done — renderSecondaryLens implemented in FullViewer.tsx',
+    };
+
+    for (const [id, resolution] of Object.entries(legacyResolutions)) {
+      const ticket = this.tickets.get(id);
+      if (ticket && ticket.status !== 'completed') {
+        const updated: TaqwinTicket = {
+          ...ticket,
+          status: 'completed',
+          resolution_summary: resolution,
+          updated_at: new Date().toISOString(),
+        };
+        this.tickets.set(id, updated);
+        this._persistTicket(updated);
+      }
+    }
   }
 
   private _seedDefaultTickets(): void {
@@ -313,10 +343,11 @@ export class TicketRegistry {
         id: 'ticket_001',
         title: 'Wire FullViewer stats from TaqwinDataService',
         description: 'Populate the stats state in FullViewer with real data from TaqwinDataService (totalProjects, totalSessions, activeCount) and session-level metrics (checkpoints, events, memories, decisions, files, documents).',
-        status: 'in_progress',
+        status: 'completed',
         priority: 'high',
         created_at: '2026-07-02T19:12:13.408Z',
-        updated_at: '2026-07-05T16:17:35.951Z',
+        updated_at: '2026-12-07T21:30:00.000Z',
+        resolution_summary: 'Done — useFullViewerStats.ts wires session + status-bar stats from TaqwinDataService',
         tags: ['fullviewer', 'dashboard', 'stats', 'gap'],
         project_id: 'knez-control-app',
         session_id: 'PA003',
@@ -325,10 +356,11 @@ export class TicketRegistry {
         id: 'ticket_002',
         title: 'Implement filedetail right panel in FullViewer',
         description: 'Build a FileDetailPanel component for the `filedetail` right panel type. Shows file metadata (name, path, size, last modified) when a file is selected. Wire file selection context from RepositoryLens and ExplorerLens.',
-        status: 'open',
+        status: 'completed',
         priority: 'high',
         created_at: '2026-07-02T19:27:14.775Z',
-        updated_at: '2026-07-05T16:17:35.951Z',
+        updated_at: '2026-12-07T21:30:00.000Z',
+        resolution_summary: 'Done — fullviewer/panels/FileDetailPanel.tsx exists; reachable via right-panel cycle; fed by fullviewer:file-selected from RepoVisualizer',
         tags: ['fullviewer', 'dashboard', 'filedetail', 'panel', 'gap'],
         project_id: 'knez-control-app',
         session_id: 'PA003',
@@ -337,10 +369,11 @@ export class TicketRegistry {
         id: 'ticket_003',
         title: 'Wire document loading in GraphLens',
         description: 'Replace hardcoded empty allDocs array in GraphLens with actual document loading from taqwinDataService to show document nodes in the relationship graph.',
-        status: 'open',
+        status: 'completed',
         priority: 'high',
         created_at: '2026-07-02T19:27:14.775Z',
-        updated_at: '2026-07-05T16:17:35.951Z',
+        updated_at: '2026-12-07T21:30:00.000Z',
+        resolution_summary: 'Done — GraphLens loads documents through useGraphData',
         tags: ['fullviewer', 'graph', 'documents', 'lens', 'gap'],
         project_id: 'knez-control-app',
         session_id: 'PA003',
@@ -349,10 +382,11 @@ export class TicketRegistry {
         id: 'ticket_004',
         title: 'Migrate FullViewer to use FullViewerContext',
         description: 'FullViewer.tsx manages state locally instead of using the existing FullViewerContext provider. Refactor to wrap content in FullViewerProvider and consume state via useFullViewer hook.',
-        status: 'open',
+        status: 'completed',
         priority: 'medium',
         created_at: '2026-07-02T19:27:14.775Z',
-        updated_at: '2026-07-05T16:17:35.951Z',
+        updated_at: '2026-12-07T21:30:00.000Z',
+        resolution_summary: 'Done — FullViewer consumes useFullViewer/FullViewerProvider',
         tags: ['fullviewer', 'context', 'refactoring', 'gap'],
         project_id: 'knez-control-app',
         session_id: 'PA003',
@@ -361,10 +395,11 @@ export class TicketRegistry {
         id: 'ticket_005',
         title: 'Implement SecondaryLens rendering in FullViewer',
         description: 'SecondaryLens is defined in FullViewerState/types but never used in FullViewer.tsx. Implement a split-view secondary lens overlay and the empty hooks/ directory for custom FullViewer hooks.',
-        status: 'open',
+        status: 'completed',
         priority: 'medium',
         created_at: '2026-07-02T19:27:14.775Z',
-        updated_at: '2026-07-05T16:17:35.951Z',
+        updated_at: '2026-12-07T21:30:00.000Z',
+        resolution_summary: 'Done — renderSecondaryLens implemented in FullViewer.tsx',
         tags: ['fullviewer', 'secondary-lens', 'hooks', 'gap'],
         project_id: 'knez-control-app',
         session_id: 'PA003',

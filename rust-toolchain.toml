@@ -1,0 +1,9 @@
+# Pinned below Rust 1.100.0 (2026-11-12), which changed the never-type fallback
+# from () to ! on all editions (rust-lang/rust#148922) and breaks sqlx-postgres
+# 0.7.4 (locked via sea-orm 0.12) with E0277 `!: Decode` on every profile.
+# 1.99.0 is the last stable release before that breaking change; registry
+# dependencies are compiled with --cap-lints allow, which suppresses the
+# deny-by-default dependency_on_unit_never_type_fallback lint on 1.99.
+# Remove/raise this pin after upgrading sea-orm >= 1.x + sqlx >= 0.8.
+[toolchain]
+channel = "1.99.0"

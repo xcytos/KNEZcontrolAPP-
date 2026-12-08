@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   Layers,
   Calendar,
   FileText,
@@ -103,6 +104,8 @@ export const TaqwinHierarchicalView: React.FC<{
   const [showAddProjectModal, setShowAddProjectModal] = useState(false);
   const [showRelationshipGraph, setShowRelationshipGraph] = useState(false);
   const [showSessionFullView, setShowSessionFullView] = useState(false);
+  // Database Overview right panel collapses into a w-12 rail button (T-GRAPH-01)
+  const [overviewCollapsed, setOverviewCollapsed] = useState(false);
   const [newProjectData, setNewProjectData] = useState({
     project_id: '',
     project_name: '',
@@ -897,11 +900,57 @@ export const TaqwinHierarchicalView: React.FC<{
         {/* Right Panel: Details */}
         <div className={`flex-1 flex flex-col ${colors.bg.secondary} ${borderRadius.md} border ${colors.border.default} overflow-hidden`}>
           {viewLevel === 'projects' ? (
+            overviewCollapsed ? (
+              /* Database Overview collapsed to a w-12 rail: expand + graph + mini-stats (T-GRAPH-01) */
+              <div className="w-12 flex-shrink-0 flex flex-col items-center py-3 gap-3 bg-zinc-900 rounded-lg border border-zinc-800">
+                <button
+                  onClick={() => setOverviewCollapsed(false)}
+                  className="p-2 rounded hover:bg-zinc-800 text-zinc-500 hover:text-zinc-200 transition-colors"
+                  title="Expand Database Overview"
+                  aria-label="Expand Database Overview"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setShowRelationshipGraph(true)}
+                  className="p-2 rounded hover:bg-zinc-800 text-purple-400 hover:text-purple-300 transition-colors"
+                  title="Relationship Graph"
+                  aria-label="Open Relationship Graph"
+                >
+                  <Network className="w-4 h-4" />
+                </button>
+                <div className="mt-auto flex flex-col items-center gap-3 pb-1">
+                  <div className="text-center" title={`${projects.length} total projects`}>
+                    <div className="text-xs font-bold text-blue-400">{projects.length}</div>
+                    <div className="text-[9px] text-zinc-600 leading-none mt-0.5">PRJ</div>
+                  </div>
+                  <div
+                    className="text-center"
+                    title={`${projects.reduce((sum, p) => sum + (p.sessions?.length || 0), 0)} total sessions`}
+                  >
+                    <div className="text-xs font-bold text-purple-400">
+                      {projects.reduce((sum, p) => sum + (p.sessions?.length || 0), 0)}
+                    </div>
+                    <div className="text-[9px] text-zinc-600 leading-none mt-0.5">SES</div>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className="flex-1 flex flex-col">
               {/* Header */}
-              <div className="p-4 border-b border-zinc-800">
-                <h3 className="text-lg font-semibold text-zinc-200">Database Overview</h3>
-                <p className="text-xs text-zinc-500 mt-1">Data integrity and statistics</p>
+              <div className="p-4 border-b border-zinc-800 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-lg font-semibold text-zinc-200">Database Overview</h3>
+                  <p className="text-xs text-zinc-500 mt-1">Data integrity and statistics</p>
+                </div>
+                <button
+                  onClick={() => setOverviewCollapsed(true)}
+                  className="p-1.5 rounded hover:bg-zinc-800 text-zinc-500 hover:text-zinc-200 transition-colors flex-shrink-0"
+                  title="Collapse Database Overview"
+                  aria-label="Collapse Database Overview"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
               
               {/* Content */}
@@ -1072,6 +1121,7 @@ export const TaqwinHierarchicalView: React.FC<{
                 </button>
               </div>
             </div>
+            )
           ) : viewLevel === 'sessions' ? (
             <div className="flex-1 flex gap-4 min-h-0">
               {/* Left: Project Documents */}
