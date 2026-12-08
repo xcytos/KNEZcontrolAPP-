@@ -60,3 +60,6 @@ tests/tauri-e2e/puppeteer-artifacts/
 tests/tauri-e2e/e2e-run.log
 tests/tauri-e2e/tauri-dev.log
 mcp-host-inspector/
+
+# Contains real API keys — never commit (GitHub push protection blocks it)
+docs/9router-provider-keys.md
