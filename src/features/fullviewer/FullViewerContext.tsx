@@ -22,6 +22,10 @@ interface FullViewerContextType extends FullViewerState {
   clearSqliteNavigateRequest: () => void;
   refreshToken: number;
   refreshAll: () => void;
+  /** P-034: slot for lens-specific controls rendered in the top Toolbar
+   *  (graph lens publishes its stats/filters/toggles here). */
+  toolbarExtras: React.ReactNode;
+  setToolbarExtras: (node: React.ReactNode) => void;
 }
 
 const defaultNavigation: NavigationState = {
@@ -187,6 +191,9 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     setRefreshToken((t) => t + 1);
   }, []);
 
+  // P-034: Toolbar extras slot (lens-specific controls).
+  const [toolbarExtras, setToolbarExtras] = useState<React.ReactNode>(null);
+
   return (
     <FullViewerContext.Provider value={{
       ...state,
@@ -207,6 +214,8 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
       clearSqliteNavigateRequest,
       refreshToken,
       refreshAll,
+      toolbarExtras,
+      setToolbarExtras,
     }}>
       {children}
     </FullViewerContext.Provider>

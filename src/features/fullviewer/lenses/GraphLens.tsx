@@ -5,6 +5,7 @@ import { HierarchyListPanel } from '../../data/components/HierarchyListPanel';
 import { useGraphData } from '../../../hooks/useGraphData';
 import { ResizableSplitPane } from '../../../components/layout/ResizableSplitPane';
 import { useHierarchyGraphBridge } from './graph/useHierarchyGraphBridge';
+import { useFullViewer } from '../FullViewerContext';
 import { filterProjectsByName } from '../../data/utils/graphScope';
 
 interface GraphLensProps {
@@ -29,6 +30,15 @@ export const GraphLens: React.FC<GraphLensProps> = ({ onClose, onNavigateToSessi
   // T-MSW-01: 'single' = one project's sessions at a time; 'multi' = every
   // project in the current scope shows its sessions (header switch).
   const [sessionMode, setSessionMode] = useState<'single' | 'multi'>('single');
+
+  // P-034: the graph's stats/filters/toggles live in the top FullViewer
+  // Toolbar while THIS lens is active (lenses stay mounted via display:none,
+  // so the slot must clear when another lens takes over).
+  const { activeLens, setToolbarExtras } = useFullViewer();
+  const [graphControls, setGraphControls] = useState<React.ReactNode>(null);
+  useEffect(() => {
+    setToolbarExtras(activeLens === 'graph' ? graphControls : null);
+  }, [activeLens, graphControls, setToolbarExtras]);
 
   // Shared normalization — keeps parent_project_id so the bridge can walk
   // ancestor chains (the previous inline mapping dropped it).
@@ -215,6 +225,7 @@ export const GraphLens: React.FC<GraphLensProps> = ({ onClose, onNavigateToSessi
         right={
           <RelationshipGraph
             variant="embedded"
+            onExternalControls={setGraphControls}
             projects={bridge.scope.projects as any}
             allSessions={bridge.scope.sessions}
             allDocuments={scopedDocuments}

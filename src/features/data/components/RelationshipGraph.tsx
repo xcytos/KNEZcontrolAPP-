@@ -67,6 +67,10 @@ interface RelationshipGraphProps {
   /** P-033.3: session-viewer mode — render ONLY this session (no project
    *  block, no sibling sessions) anchored to its checkpoint chain. */
   viewerSessionId?: string;
+  /** P-034: when set (graph lens), the header + controls bar are hidden and
+   *  their content is published here for the host to render in the top
+   *  FullViewer Toolbar — the canvas gets the full lens height. */
+  onExternalControls?: (node: React.ReactNode) => void;
 }
 
 interface GraphStats {
@@ -312,6 +316,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   checkpoints,
   graphEvents,
   viewerSessionId,
+  onExternalControls,
 }) => {
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [showProjects, setShowProjects] = useState(true);
@@ -860,6 +865,172 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     return () => ro.disconnect();
   }, []);
 
+  // P-034: the controls content is shared — rendered inside the internal
+  // controls bar by default hosts, or published to the top FullViewer
+  // Toolbar through onExternalControls (graph lens) so the canvas keeps
+  // the full lens height.
+  const controlsContent = (
+    <>
+      <div className="flex items-center gap-4">
+        {/* P-033.3: session viewer — project/sessions/documents filters are
+            not allowed (the graph only ever shows the one session). */}
+        {!viewerSessionId && (
+          <>
+            <div className="text-sm font-medium text-zinc-300">Filter:</div>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showProjects}
+                onChange={(e) => setShowProjects(e.target.checked)}
+                className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-purple-600 focus:ring-purple-500"
+              />
+              <span className="text-sm text-zinc-300">Projects</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showSessions}
+                onChange={(e) => setShowSessions(e.target.checked)}
+                className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-blue-600 focus:ring-blue-500"
+              />
+              <span className="text-sm text-zinc-300">Sessions</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showDocuments}
+                onChange={(e) => setShowDocuments(e.target.checked)}
+                className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-pink-600 focus:ring-pink-500"
+              />
+              <span className="text-sm text-zinc-300">Documents</span>
+            </label>
+          </>
+        )}
+      </div>
+
+      <div className="flex items-center gap-4">
+        {/* T-MSW-02: session visibility switch — one project at a time vs
+            every project in the current scope (graph-lens instance only) */}
+        {onSessionModeChange && (
+          <button
+            onClick={() => onSessionModeChange(sessionMode === 'single' ? 'multi' : 'single')}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+              sessionMode === 'multi'
+                ? 'border-blue-500 bg-blue-600/20 text-blue-200'
+                : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+            }`}
+            title={
+              sessionMode === 'single'
+                ? 'Show sessions of EVERY project in the current scope (multi)'
+                : 'Show only the selected project’s sessions (one at a time)'
+            }
+            aria-pressed={sessionMode === 'multi'}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Sessions: {sessionMode === 'multi' ? 'All' : 'One'}
+          </button>
+        )}
+        {/* T-LAY-02: layout pattern toggle — Tree (org-chart) ↔ Spider (radial) */}
+        <button
+          onClick={() => setLayoutMode(m => (m === 'tree' ? 'spider' : 'tree'))}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+            layoutMode === 'spider'
+              ? 'border-purple-500 bg-purple-600/20 text-purple-200'
+              : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+          }`}
+          title={
+            layoutMode === 'spider'
+              ? 'Switch to tree (org-chart) layout'
+              : 'Switch to spider (radial) layout'
+          }
+          aria-pressed={layoutMode === 'spider'}
+        >
+          {layoutMode === 'spider' ? (
+            <Share2 className="w-3.5 h-3.5" />
+          ) : (
+            <GitBranch className="w-3.5 h-3.5" />
+          )}
+          {layoutMode === 'spider' ? 'Spider' : 'Tree'}
+        </button>
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search name / id…"
+          aria-label="Search nodes by name or id"
+          className="w-44 px-3 py-1.5 text-sm bg-zinc-800 border border-zinc-700 rounded text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500"
+        />
+        {searchQuery && (
+          <button
+            onClick={() => setSearchQuery('')}
+            className="text-xs text-zinc-400 hover:text-zinc-200"
+            title="Clear search"
+          >
+            clear
+          </button>
+        )}
+      </div>
+
+      {(stats.orphanedSessions > 0 || stats.orphanedDocuments > 0 || orphanFilter !== 'none') && (
+        <div className="flex items-center gap-3 text-sm">
+          {stats.orphanedSessions > 0 && (
+            <button
+              onClick={() => setOrphanFilter(f => (f === 'sessions' ? 'none' : 'sessions'))}
+              aria-pressed={orphanFilter === 'sessions'}
+              className={`px-3 py-1 rounded border transition-colors ${
+                orphanFilter === 'sessions'
+                  ? 'bg-amber-600/60 border-amber-500 text-white'
+                  : 'bg-amber-900/30 border-amber-800 text-amber-300 hover:bg-amber-900/50'
+              }`}
+              title={orphanFilter === 'sessions' ? 'Showing only orphaned sessions — click to reset' : 'Show only orphaned sessions'}
+            >
+              ⚠️ {stats.orphanedSessions} orphaned sessions
+            </button>
+          )}
+          {stats.orphanedDocuments > 0 && (
+            <button
+              onClick={() => setOrphanFilter(f => (f === 'documents' ? 'none' : 'documents'))}
+              aria-pressed={orphanFilter === 'documents'}
+              className={`px-3 py-1 rounded border transition-colors ${
+                orphanFilter === 'documents'
+                  ? 'bg-amber-600/60 border-amber-500 text-white'
+                  : 'bg-amber-900/30 border-amber-800 text-amber-300 hover:bg-amber-900/50'
+              }`}
+              title={orphanFilter === 'documents' ? 'Showing only orphaned documents — click to reset' : 'Show only orphaned documents'}
+            >
+              ⚠️ {stats.orphanedDocuments} orphaned documents
+            </button>
+          )}
+          {orphanFilter !== 'none' && (
+            <button
+              onClick={() => setOrphanFilter('none')}
+              className="text-xs text-zinc-400 hover:text-zinc-200"
+            >
+              show all
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  // P-034: publish the controls (with the stats line the removed header used
+  // to carry) to the host toolbar. Primitive deps only — a host re-render
+  // never re-fires this, so no update loops.
+  useEffect(() => {
+    if (!onExternalControls) return;
+    onExternalControls(
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        <span className="text-xs text-zinc-400 whitespace-nowrap">
+          {stats.totalProjects} Projects • {stats.totalSessions} Sessions • {stats.totalDocuments} Documents
+        </span>
+        <span className="h-4 w-px bg-zinc-700 shrink-0" />
+        {controlsContent}
+      </div>
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange]);
+
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
     const orphanIdSet =
@@ -1000,8 +1171,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           : 'relative h-full w-full bg-zinc-950 flex flex-col overflow-hidden'
       }
     >
-      {/* Header */}
-      {!hideHeader && (
+      {/* Header — hidden entirely when controls are published to the Toolbar */}
+      {!hideHeader && !onExternalControls && (
         <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-900">
           <div>
             <h2 className="text-xl font-semibold text-zinc-100 flex items-center gap-2">
@@ -1022,149 +1193,12 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         </div>
       )}
 
-      {/* Controls Bar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-zinc-900/50">
-        <div className="flex items-center gap-4">
-          {/* P-033.3: session viewer — project/sessions/documents filters are
-              not allowed (the graph only ever shows the one session). */}
-          {!viewerSessionId && (
-            <>
-              <div className="text-sm font-medium text-zinc-300">Filter:</div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showProjects}
-                  onChange={(e) => setShowProjects(e.target.checked)}
-                  className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-purple-600 focus:ring-purple-500"
-                />
-                <span className="text-sm text-zinc-300">Projects</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showSessions}
-                  onChange={(e) => setShowSessions(e.target.checked)}
-                  className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-blue-600 focus:ring-blue-500"
-                />
-                <span className="text-sm text-zinc-300">Sessions</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showDocuments}
-                  onChange={(e) => setShowDocuments(e.target.checked)}
-                  className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-pink-600 focus:ring-pink-500"
-                />
-                <span className="text-sm text-zinc-300">Documents</span>
-              </label>
-            </>
-          )}
+      {/* Controls Bar — hidden when published to the top Toolbar (P-034) */}
+      {!onExternalControls && (
+        <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-zinc-900/50">
+          {controlsContent}
         </div>
-
-        <div className="flex items-center gap-4">
-          {/* T-MSW-02: session visibility switch — one project at a time vs
-              every project in the current scope (graph-lens instance only) */}
-          {onSessionModeChange && (
-            <button
-              onClick={() => onSessionModeChange(sessionMode === 'single' ? 'multi' : 'single')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
-                sessionMode === 'multi'
-                  ? 'border-blue-500 bg-blue-600/20 text-blue-200'
-                  : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
-              }`}
-              title={
-                sessionMode === 'single'
-                  ? 'Show sessions of EVERY project in the current scope (multi)'
-                  : 'Show only the selected project’s sessions (one at a time)'
-              }
-              aria-pressed={sessionMode === 'multi'}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              Sessions: {sessionMode === 'multi' ? 'All' : 'One'}
-            </button>
-          )}
-          {/* T-LAY-02: layout pattern toggle — Tree (org-chart) ↔ Spider (radial) */}
-          <button
-            onClick={() => setLayoutMode(m => (m === 'tree' ? 'spider' : 'tree'))}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
-              layoutMode === 'spider'
-                ? 'border-purple-500 bg-purple-600/20 text-purple-200'
-                : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
-            }`}
-            title={
-              layoutMode === 'spider'
-                ? 'Switch to tree (org-chart) layout'
-                : 'Switch to spider (radial) layout'
-            }
-            aria-pressed={layoutMode === 'spider'}
-          >
-            {layoutMode === 'spider' ? (
-              <Share2 className="w-3.5 h-3.5" />
-            ) : (
-              <GitBranch className="w-3.5 h-3.5" />
-            )}
-            {layoutMode === 'spider' ? 'Spider' : 'Tree'}
-          </button>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search name / id…"
-            aria-label="Search nodes by name or id"
-            className="w-44 px-3 py-1.5 text-sm bg-zinc-800 border border-zinc-700 rounded text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="text-xs text-zinc-400 hover:text-zinc-200"
-              title="Clear search"
-            >
-              clear
-            </button>
-          )}
-        </div>
-
-        {(stats.orphanedSessions > 0 || stats.orphanedDocuments > 0 || orphanFilter !== 'none') && (
-          <div className="flex items-center gap-3 text-sm">
-            {stats.orphanedSessions > 0 && (
-              <button
-                onClick={() => setOrphanFilter(f => (f === 'sessions' ? 'none' : 'sessions'))}
-                aria-pressed={orphanFilter === 'sessions'}
-                className={`px-3 py-1 rounded border transition-colors ${
-                  orphanFilter === 'sessions'
-                    ? 'bg-amber-600/60 border-amber-500 text-white'
-                    : 'bg-amber-900/30 border-amber-800 text-amber-300 hover:bg-amber-900/50'
-                }`}
-                title={orphanFilter === 'sessions' ? 'Showing only orphaned sessions — click to reset' : 'Show only orphaned sessions'}
-              >
-                ⚠️ {stats.orphanedSessions} orphaned sessions
-              </button>
-            )}
-            {stats.orphanedDocuments > 0 && (
-              <button
-                onClick={() => setOrphanFilter(f => (f === 'documents' ? 'none' : 'documents'))}
-                aria-pressed={orphanFilter === 'documents'}
-                className={`px-3 py-1 rounded border transition-colors ${
-                  orphanFilter === 'documents'
-                    ? 'bg-amber-600/60 border-amber-500 text-white'
-                    : 'bg-amber-900/30 border-amber-800 text-amber-300 hover:bg-amber-900/50'
-                }`}
-                title={orphanFilter === 'documents' ? 'Showing only orphaned documents — click to reset' : 'Show only orphaned documents'}
-              >
-                ⚠️ {stats.orphanedDocuments} orphaned documents
-              </button>
-            )}
-            {orphanFilter !== 'none' && (
-              <button
-                onClick={() => setOrphanFilter('none')}
-                className="text-xs text-zinc-400 hover:text-zinc-200"
-              >
-                show all
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Graph Canvas */}
       <div ref={canvasRef} className="flex-1 relative min-h-0">

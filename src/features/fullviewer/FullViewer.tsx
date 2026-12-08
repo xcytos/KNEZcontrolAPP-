@@ -29,6 +29,7 @@ const FullViewerInner: React.FC<{
     showActivityBar, toggleActivityBar, rightPanel, setRightPanel,
     sessionContext, setSessionContext, cycleLayoutMode,
     secondaryLens, setSecondaryLens, refreshAll,
+    toolbarExtras,
   } = useFullViewer();
 
   const { sessionMetrics: stats, statusBarMetrics: statusBarStats } = useFullViewerStats(sessionContext.sessionId);
@@ -168,6 +169,7 @@ const FullViewerInner: React.FC<{
             activeLens={activeLens}
             layoutMode={layoutMode}
             rightPanel={rightPanel}
+            extras={toolbarExtras}
             onCycleLayout={cycleLayoutMode}
             onToggleRightPanel={() => {
               const idx = RIGHT_PANEL_CYCLE.indexOf(rightPanel);

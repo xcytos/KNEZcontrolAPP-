@@ -18,6 +18,9 @@ interface ToolbarProps {
   onToggleRightPanel: () => void;
   onRefresh: () => void;
   sessionContextName?: string;
+  /** P-034: lens-specific controls published via FullViewerContext
+   *  toolbarExtras (graph lens stats/filters/toggles live here now). */
+  extras?: React.ReactNode;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -28,6 +31,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onToggleRightPanel,
   onRefresh,
   sessionContextName,
+  extras,
 }) => {
   const lensDef = LENS_REGISTRY.find(l => l.id === activeLens);
   const [spinning, setSpinning] = useState(false);
@@ -74,6 +78,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </div>
         )}
       </div>
+
+      {/* P-034: lens-specific extras slot (graph stats/filters/toggles) */}
+      {extras && (
+        <div className="flex items-center gap-3 flex-1 min-w-0 px-4 overflow-x-auto scrollbar-hide">
+          {extras}
+        </div>
+      )}
+
       <div className="flex items-center gap-2">
         <button
           onClick={() => {
