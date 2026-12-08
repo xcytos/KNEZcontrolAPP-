@@ -30,6 +30,8 @@ interface SidebarProps {
   activeView: View;
   onViewChange: (view: View) => void;
   tabErrors?: Partial<Record<View, boolean>>;
+  hidden?: boolean;
+  onLogoClick?: () => void;
 }
 
 interface Category {
@@ -39,7 +41,7 @@ interface Category {
   items: { id: View; label: string; icon: React.FC<any>; locked?: boolean }[];
 }
 
-export const Sidebar: FC<SidebarProps> = ({ activeView, onViewChange, tabErrors }) => {
+export const Sidebar: FC<SidebarProps> = ({ activeView, onViewChange, tabErrors, hidden, onLogoClick }) => {
   const [errors, setErrors] = useState(() => tabErrorStore.get());
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(() => new Set(['ai-ops', 'dev-tools', 'observability', 'advanced']));
   useEffect(() => tabErrorStore.subscribe(setErrors), []);
@@ -108,12 +110,25 @@ export const Sidebar: FC<SidebarProps> = ({ activeView, onViewChange, tabErrors 
     }
   ];
 
+  if (hidden) return null;
+
   return (
     <div className="group/sidebar w-16 hover:w-64 transition-all duration-200 flex flex-col items-center hover:items-stretch py-4 bg-zinc-900 border-r border-zinc-800 h-full scrollbar-hide overflow-y-auto">
       <div className="mb-6 flex-shrink-0 px-2">
-        <div className="w-10 h-10 bg-zinc-800 rounded-xl flex items-center justify-center font-bold text-white border border-zinc-700 shadow-lg mx-auto group-hover/sidebar:mx-0">
-          <span className="bg-gradient-to-br from-blue-400 to-blue-600 bg-clip-text text-transparent">K</span>
-        </div>
+        <button
+          type="button"
+          onClick={onLogoClick}
+          title="Hide sidebar"
+          aria-label="Hide sidebar"
+          className="w-10 h-10 bg-zinc-800 rounded-xl flex items-center justify-center border border-zinc-700 shadow-lg mx-auto group-hover/sidebar:mx-0 overflow-hidden cursor-pointer hover:border-blue-600/60 transition-colors"
+        >
+          <img
+            src="/logo.png"
+            alt="KNEZ Control"
+            className="w-7 h-7 object-contain"
+            draggable={false}
+          />
+        </button>
       </div>
       <div className="flex flex-col space-y-1 w-full px-2">
         {categories.map((category) => {

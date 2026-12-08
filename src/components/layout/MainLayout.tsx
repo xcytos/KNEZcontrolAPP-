@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import { Sidebar, View } from './Sidebar';
 import { PresenceIndicator } from '../../features/presence/PresenceIndicator';
@@ -46,23 +46,46 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   onHeaderToggle,
 }) => {
   const tauriInset = isTauriRuntime();
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+
+  const handleHeaderClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, input, select, textarea, [data-no-sidebar-toggle]')) return;
+    setSidebarHidden(prev => !prev);
+  };
+
   return (
     <div className="flex flex-col h-full w-full min-h-0 min-w-0 bg-zinc-950 text-zinc-100 overflow-hidden font-sans">
       {tauriInset && <div className="h-2 shrink-0 bg-zinc-950" />}
       <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
-        <Sidebar activeView={activeView} onViewChange={onViewChange} tabErrors={tabErrors} />
+        <Sidebar
+          activeView={activeView}
+          onViewChange={onViewChange}
+          tabErrors={tabErrors}
+          hidden={sidebarHidden}
+          onLogoClick={() => setSidebarHidden(true)}
+        />
         
         <div className="flex-1 flex flex-col min-h-0 min-w-0 relative overflow-hidden">
           <header
-            className="h-14 border-b border-zinc-800 flex items-center justify-between px-6 bg-zinc-900/50 backdrop-blur-sm shrink-0"
+            className="h-14 border-b border-zinc-800 flex items-center justify-between px-6 bg-zinc-900/50 backdrop-blur-sm shrink-0 cursor-pointer select-none"
             style={{ display: isSandbox(activeView) && !headerVisible ? 'none' : 'flex' }}
+            onClick={handleHeaderClick}
+            title={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
           >
             <div className="flex items-center gap-4">
+              <img
+                src="/logo.png"
+                alt="KNEZ Control"
+                className="h-7 w-7 object-contain shrink-0"
+                draggable={false}
+                data-no-sidebar-toggle
+              />
               <h1 className="text-sm font-semibold text-zinc-400 tracking-wide uppercase">
                 KNEZ Control <span className="text-zinc-600 mx-2">/</span> {activeView}
               </h1>
               {connectionStatus && (
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3" data-no-sidebar-toggle>
                   <div className={`flex items-center gap-2 text-xs px-2 py-1 rounded border ${
                     connectionStatus.state === "running"
                       ? "bg-emerald-950/30 border-emerald-900 text-emerald-400"
@@ -99,7 +122,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
               )}
               {headerSubtitle}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3" data-no-sidebar-toggle>
               {headerActions}
               <PresenceIndicator state={presenceState} />
             </div>
