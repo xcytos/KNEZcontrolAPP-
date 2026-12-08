@@ -538,6 +538,78 @@ export class TaqwinDataService {
   }
 
   /**
+   * T-UI-01: one call feeding the Prompts & State view — prompts, cycles,
+   * tickets and the parsed session_state blob for a session.
+   * Uses the proven sqlite_execute_query command (same path the graph's
+   * checkpoint aggregate uses).
+   */
+  async getSessionPromptData(sessionId: string): Promise<{
+    prompts: any[];
+    cycles: any[];
+    tickets: any[];
+    state: any | null;
+  }> {
+    if (!this.dbPath) {
+      throw new Error('Database path not set');
+    }
+    const esc = (s: string) => s.replace(/'/g, "''");
+    const sid = esc(sessionId);
+    const query = async (sql: string): Promise<any[]> => {
+      try {
+        const response = await invoke<DatabaseResponse<any[]>>('sqlite_execute_query', {
+          dbPath: this.dbPath,
+          query: sql,
+        });
+        return response.success && Array.isArray(response.data) ? response.data : [];
+      } catch (error) {
+        console.warn('[TaqwinDataService] prompt-data query failed:', error);
+        return [];
+      }
+    };
+
+    const [prompts, cycles, tickets, stateRows] = await Promise.all([
+      query(`SELECT * FROM prompts WHERE session_id = '${sid}' ORDER BY prompt_number ASC`),
+      query(`SELECT * FROM cycles WHERE session_id = '${sid}' ORDER BY cycle_number ASC`),
+      query(`SELECT * FROM tickets WHERE session_id = '${sid}' ORDER BY created_at ASC`),
+      query(`SELECT session_state FROM sessions WHERE session_id = '${sid}'`),
+    ]);
+
+    let state: any = null;
+    const rawState = stateRows[0]?.session_state;
+    if (typeof rawState === 'string' && rawState) {
+      try {
+        state = JSON.parse(rawState);
+      } catch {
+        state = null;
+      }
+    }
+    return { prompts, cycles, tickets, state };
+  }
+
+  /**
+   * T-UI-02: per-session file change log for timeline entries —
+   * mirrors the stats' changedFiles but with timestamps + change details.
+   */
+  async getSessionFileChanges(sessionId: string, limit: number = 500): Promise<any[]> {
+    if (!this.dbPath) {
+      throw new Error('Database path not set');
+    }
+    const esc = (s: string) => s.replace(/'/g, "''");
+    try {
+      const response = await invoke<DatabaseResponse<any[]>>('sqlite_execute_query', {
+        dbPath: this.dbPath,
+        query:
+          `SELECT file_path, change_type, change_description, reason, created_at FROM files ` +
+          `WHERE session_id = '${esc(sessionId)}' ORDER BY created_at DESC LIMIT ${Math.max(1, Math.min(2000, limit))}`,
+      });
+      return response.success && Array.isArray(response.data) ? response.data : [];
+    } catch (error) {
+      console.warn('[TaqwinDataService] file-changes query failed:', error);
+      return [];
+    }
+  }
+
+  /**
    * Build hierarchical project tree with parent-child relationships
    * Returns only top-level (root) projects with their children nested
    */

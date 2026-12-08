@@ -4,10 +4,10 @@
 
 export interface SessionFullViewProps {
   sessionId: string;
-  initialView?: 'timeline' | 'graph';
+  initialView?: 'timeline' | 'graph' | 'prompts';
   onClose: () => void;
   embedded?: boolean;
-  onNavigateToSession?: (sessionId: string, projectId?: string) => void;
+  onNavigateToSession?: (sessionId: string, projectId: string) => void;
   refreshSignal?: number;
 }
 
@@ -35,7 +35,7 @@ export interface SessionStats {
 }
 
 export interface TimelineEvent {
-  type: 'checkpoint' | 'event' | 'decision' | 'insight' | 'pattern' | 'file' | 'document';
+  type: 'checkpoint' | 'event' | 'dev_event' | 'decision' | 'insight' | 'pattern' | 'file' | 'document';
   timestamp: string;
   data: any;
 }

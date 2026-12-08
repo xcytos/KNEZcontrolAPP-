@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { X, Activity, Network, Download, CheckSquare } from 'lucide-react';
+import { X, Activity, Network, Download, CheckSquare, MessageSquare } from 'lucide-react';
 import { EventTypeFilters, ExportFormat } from '../types/SessionFullViewTypes';
 
 interface FullViewHeaderProps {
-  activeView: 'timeline' | 'graph';
-  onViewChange: (view: 'timeline' | 'graph') => void;
+  activeView: 'timeline' | 'graph' | 'prompts';
+  onViewChange: (view: 'timeline' | 'graph' | 'prompts') => void;
   filters: EventTypeFilters;
   onFilterChange: (filters: EventTypeFilters) => void;
   onExport: (format: 'json' | 'markdown') => void;
@@ -41,6 +41,12 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
           onClick={() => onViewChange('graph')}
           icon={Network}
           label="Relationship Graph"
+        />
+        <TabButton
+          active={activeView === 'prompts'}
+          onClick={() => onViewChange('prompts')}
+          icon={MessageSquare}
+          label="Prompts & State"
         />
       </div>
 

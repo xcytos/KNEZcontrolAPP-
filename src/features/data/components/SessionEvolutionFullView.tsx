@@ -5,6 +5,7 @@ import { SessionMetadataSidebar } from './SessionMetadataSidebar';
 import { FullViewHeader } from './FullViewHeader';
 import { SessionEvolutionChart } from './SessionEvolutionChart';
 import { RelationshipGraph } from './RelationshipGraph';
+import { SessionPromptsView } from './SessionPromptsView';
 import { Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '../../../components/ui/Toast';
 import { formatDateOnly, formatDateTime } from '../../../utils/datetime';
@@ -18,7 +19,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   onNavigateToSession,
   refreshSignal = 0,
 }) => {
-  const [activeView, setActiveView] = useState<'timeline' | 'graph'>(initialView);
+  const [activeView, setActiveView] = useState<'timeline' | 'graph' | 'prompts'>(initialView);
   const [filters, setFilters] = useState<EventTypeFilters>({
     checkpoints: true,
     events: true,
@@ -135,6 +136,21 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
           data: doc,
         });
       });
+
+      // T-UI-02: file change log entries (files table) — the chart already
+      // has file colors/icons; these were never generated before (dead filter).
+      try {
+        const fileChanges = await taqwinDataService.getSessionFileChanges(sessionId);
+        fileChanges.forEach((f: any) => {
+          timeline.push({
+            type: 'file',
+            timestamp: f.created_at || new Date().toISOString(),
+            data: f,
+          });
+        });
+      } catch (err) {
+        logger.warn('session_timeline', 'File changes load failed', { error: String(err) });
+      }
       
       // Sort timeline by timestamp (newest first)
       timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
@@ -323,7 +339,9 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   // Filter timeline based on active filters
   const filteredTimeline = sessionData?.timeline.filter(event => {
     if (event.type === 'checkpoint' && !filters.checkpoints) return false;
-    if (event.type === 'event' && !filters.events) return false;
+    // T-UI-02: dev_event used to bypass every filter (unclickable-off) —
+    // both event kinds now follow the single Events toggle.
+    if ((event.type === 'event' || event.type === 'dev_event') && !filters.events) return false;
     if (event.type === 'decision' && !filters.decisions) return false;
     if (event.type === 'insight' && !filters.insights) return false;
     if (event.type === 'file' && !filters.files) return false;
@@ -437,6 +455,10 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
                     onNavigateToSession?.(newSessionId, newProjectId);
                   }}
                 />
+              )}
+
+              {activeView === 'prompts' && (
+                <SessionPromptsView sessionId={sessionId} />
               )}
             </>
           )}
