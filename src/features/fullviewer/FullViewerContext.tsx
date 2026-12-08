@@ -36,7 +36,7 @@ const defaultNavigation: NavigationState = {
 const defaultState: FullViewerState = {
   activeLens: 'dashboard',
   layoutMode: 'split',
-  rightPanel: 'agent',
+  rightPanel: 'none',
   sessionContext: {},
   showActivityBar: true,
   navigation: defaultNavigation,

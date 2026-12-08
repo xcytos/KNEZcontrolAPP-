@@ -61,7 +61,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <button
               onClick={() => window.dispatchEvent(new CustomEvent('playground:toggle-agents'))}
               className={`w-7 h-7 rounded flex items-center justify-center transition-all ${
-                agentsOpen
+                agentsOpen || agentsFullView
                   ? 'text-white bg-zinc-800'
                   : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
               }`}
@@ -70,19 +70,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               aria-pressed={agentsOpen}
             >
               <Bot className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => window.dispatchEvent(new CustomEvent('playground:agents-fullview'))}
-              className={`w-7 h-7 rounded flex items-center justify-center transition-all ${
-                agentsFullView
-                  ? 'text-white bg-zinc-800'
-                  : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-              }`}
-              title="Agents full view"
-              aria-label="Open Agents full view"
-              aria-pressed={agentsFullView}
-            >
-              <Maximize2 className="w-4 h-4" />
             </button>
           </div>
         )}

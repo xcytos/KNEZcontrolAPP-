@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { Code, Plus, X, Eye, EyeOff, RefreshCw, ChevronUp, ChevronDown, Link2, Bot, Minimize2 } from 'lucide-react';
+import { Code, Plus, X, Eye, EyeOff, RefreshCw, ChevronUp, ChevronDown, Link2, Bot, Minimize2, Maximize2 } from 'lucide-react';
 import { PlaygroundType } from '../domain/PlaygroundTypes';
 import AgentManagerPanel from './AgentManagerPanel';
 import { ViewManager } from '../features/viewer/ViewManager';
@@ -90,24 +90,28 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
     if (target) selectTab(target);
   }, [selectTab]);
 
-  // Lens-header buttons (Toolbar) talk to this container via window events.
+  // Full-view entry: remember the current tab, close the side layer, select the
+  // agent-manager tab. Triggered from the expand icon inside the agents side panel
+  // (and the playground:agents-fullview window event for external dispatchers).
+  const openAgentsFullView = useCallback(() => {
+    const current = activeTabIdRef.current;
+    if (current && current !== 'agent-manager') {
+      agentsPrevTabRef.current = current;
+    }
+    setShowAgents(false);
+    selectTab('agent-manager');
+  }, [selectTab]);
+
+  // Lens-header button (Toolbar) talks to this container via window events.
   useEffect(() => {
     const onToggleAgents = () => setShowAgents(v => !v);
-    const onAgentsFullView = () => {
-      const current = activeTabIdRef.current;
-      if (current && current !== 'agent-manager') {
-        agentsPrevTabRef.current = current;
-      }
-      setShowAgents(false);
-      selectTab('agent-manager');
-    };
     window.addEventListener('playground:toggle-agents', onToggleAgents);
-    window.addEventListener('playground:agents-fullview', onAgentsFullView);
+    window.addEventListener('playground:agents-fullview', openAgentsFullView);
     return () => {
       window.removeEventListener('playground:toggle-agents', onToggleAgents);
-      window.removeEventListener('playground:agents-fullview', onAgentsFullView);
+      window.removeEventListener('playground:agents-fullview', openAgentsFullView);
     };
-  }, [selectTab]);
+  }, [openAgentsFullView]);
 
   // Broadcast panel/full-view state so the Toolbar header buttons can show active styling.
   const isAgentsFullView = activeTab?.type === PlaygroundType.AGENT_MANAGER;
@@ -125,7 +129,7 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
   }, [activeTab?.type]);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-gray-900">
+    <div className="relative flex flex-col flex-1 min-h-0 bg-gray-900">
       <div className="flex items-center justify-between bg-gray-800 border-b border-gray-700 select-none flex-shrink-0">
         <div className="flex items-center overflow-x-auto">
           {tabs.filter(tab => tab.type !== PlaygroundType.AGENT_MANAGER).map(tab => {
@@ -332,24 +336,36 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
         />
       )}
 
-      {/* Agents quick-access overlay (CA024 T-016) */}
+      {/* Agents quick-access — forward layer ON TOP of the playground (scoped absolute, not window-fixed) */}
       {showAgents && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 flex items-start justify-end"
+          className="absolute inset-0 z-50 bg-black/40 flex items-start justify-end"
           onClick={() => setShowAgents(false)}
         >
           <div
-            className="w-96 h-[calc(100vh-48px)] bg-gray-900 border-l border-gray-700 shadow-2xl overflow-hidden flex flex-col"
+            className="w-96 h-full bg-gray-900 border-l border-gray-700 shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-3 py-2 border-b border-gray-700 flex items-center justify-between">
               <h3 className="text-xs font-medium text-gray-200">AI Agent Playgrounds</h3>
-              <button
-                onClick={() => setShowAgents(false)}
-                className="p-1 rounded hover:bg-gray-700 text-gray-300"
-              >
-                <X className="w-3 h-3" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={openAgentsFullView}
+                  className="p-1 rounded hover:bg-gray-700 text-gray-300"
+                  title="Agents full view"
+                  aria-label="Open Agents full view"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={() => setShowAgents(false)}
+                  className="p-1 rounded hover:bg-gray-700 text-gray-300"
+                  title="Close"
+                  aria-label="Close Agents panel"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 overflow-hidden">
               <AgentManagerPanel
