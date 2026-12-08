@@ -11,6 +11,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Users,
+  MessageSquare,
+  RefreshCw,
 } from 'lucide-react';
 import { SessionData, SessionStats } from '../types/SessionFullViewTypes';
 import { formatDateOnly } from '../../../utils/datetime';
@@ -23,6 +25,8 @@ interface SessionMetadataSidebarProps {
   onSwitchSession?: (sessionId: string) => void;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  /** P-031.2.3: prompt-based states shown in the collapsed rail. */
+  promptSummary?: { total: number; cycle: number; phase?: string } | null;
 }
 
 export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
@@ -33,6 +37,7 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
   onSwitchSession,
   collapsed = false,
   onToggleCollapse,
+  promptSummary = null,
 }) => {
   const [sessionDropdownOpen, setSessionDropdownOpen] = useState(false);
 
@@ -63,17 +68,21 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
       <div className="w-12 border-r border-zinc-800 bg-zinc-900 flex flex-col transition-all duration-200">
         <button
           onClick={onToggleCollapse}
-          className="p-3 hover:bg-zinc-800 transition-colors border-b border-zinc-800"
+          className="p-3 hover:bg-zinc-800 transition-colors border-b border-zinc-800 flex-shrink-0"
           title="Expand sidebar"
         >
           <ChevronRight className="w-5 h-5 text-zinc-400" />
         </button>
-        
-        {/* Vertical metrics */}
-        <div className="flex-1 flex flex-col items-center py-4 space-y-4">
+
+        {/* P-031.2.3: ALL 6 stats + prompt states visible while collapsed */}
+        <div className="flex-1 flex flex-col items-center py-3 space-y-3 overflow-y-auto scrollbar-hide">
           <div className="flex flex-col items-center gap-1" title="Checkpoints">
             <CheckCircle className="w-4 h-4 text-blue-400" />
             <span className="text-xs text-blue-400 font-semibold">{stats.checkpoints}</span>
+          </div>
+          <div className="flex flex-col items-center gap-1" title="Events">
+            <Activity className="w-4 h-4 text-purple-400" />
+            <span className="text-xs text-purple-400 font-semibold">{stats.events}</span>
           </div>
           <div className="flex flex-col items-center gap-1" title="Memories">
             <Brain className="w-4 h-4 text-green-400" />
@@ -83,6 +92,40 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
             <Target className="w-4 h-4 text-orange-400" />
             <span className="text-xs text-orange-400 font-semibold">{stats.decisions}</span>
           </div>
+          <div className="flex flex-col items-center gap-1" title="Files changed">
+            <FileText className="w-4 h-4 text-cyan-400" />
+            <span className="text-xs text-cyan-400 font-semibold">{stats.files}</span>
+          </div>
+          <div className="flex flex-col items-center gap-1" title="Documents">
+            <FileText className="w-4 h-4 text-pink-400" />
+            <span className="text-xs text-pink-400 font-semibold">{stats.documents}</span>
+          </div>
+
+          {promptSummary && (
+            <div className="pt-2 mt-1 border-t border-zinc-800 w-8 flex flex-col items-center gap-1.5">
+              <div className="flex flex-col items-center gap-0.5" title={`Prompts: ${promptSummary.total}`}>
+                <MessageSquare className="w-4 h-4 text-emerald-400" />
+                <span className="text-xs text-emerald-400 font-semibold">{promptSummary.total}</span>
+              </div>
+              <div
+                className="flex flex-col items-center gap-0.5"
+                title={`Prompt cycle: ${promptSummary.cycle}/5`}
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-teal-300" />
+                <span className="text-[10px] text-teal-300 font-mono font-semibold">
+                  {promptSummary.cycle}/5
+                </span>
+              </div>
+              {promptSummary.phase && (
+                <div
+                  className="text-[8px] text-zinc-500 font-mono tracking-tight"
+                  title={`Phase: ${promptSummary.phase}`}
+                >
+                  {promptSummary.phase}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -217,6 +260,19 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
         </div>
       </div>
 
+      {/* P-033.2: prompt-based states also visible in the EXPANDED panel */}
+      {promptSummary && (
+        <div className="p-2 border-b border-zinc-800 flex-shrink-0">
+          <div className="grid grid-cols-3 gap-1">
+            <CompactMetric icon={MessageSquare} value={promptSummary.total} color="text-emerald-400" label="Prompts" />
+            <CompactMetric icon={RefreshCw} value={`${promptSummary.cycle}/5`} color="text-teal-300" label="Cycle" />
+            {promptSummary.phase && (
+              <CompactMetric icon={Activity} value={promptSummary.phase} color="text-zinc-300" label="Phase" />
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Scrollable Info Area */}
       <div className="flex-1 overflow-auto p-2 space-y-2">
         {allProjectSessions.length > 1 && (
@@ -233,7 +289,7 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
 // Compact Metric Component
 interface CompactMetricProps {
   icon: React.ElementType;
-  value: number;
+  value: number | string;
   color: string;
   label: string;
 }

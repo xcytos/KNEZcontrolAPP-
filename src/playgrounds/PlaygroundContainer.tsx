@@ -336,10 +336,12 @@ export const PlaygroundContainer: React.FC<PlaygroundContainerProps> = ({ curren
         />
       )}
 
-      {/* Agents quick-access — forward layer ON TOP of the playground (scoped absolute, not window-fixed) */}
+      {/* Agents quick-access — forward layer ON TOP of the playground.
+          z-[60] beats the shared terminal overlay (z-index var(--z-modal)=50 rendered
+          after children by PlaygroundProvider) — equal-z would lose on DOM order. */}
       {showAgents && (
         <div
-          className="absolute inset-0 z-50 bg-black/40 flex items-start justify-end"
+          className="absolute inset-0 z-[60] bg-black/40 flex items-start justify-end"
           onClick={() => setShowAgents(false)}
         >
           <div

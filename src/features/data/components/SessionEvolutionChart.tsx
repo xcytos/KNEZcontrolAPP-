@@ -141,123 +141,26 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
     }
   };
 
-  // Calculate session metrics - always call this hook (even if timeline is empty)
-  const metrics = useMemo(() => {
-    const checkpoints = sortedTimeline.filter(e => e.type === 'checkpoint').length;
-    
-    // Count all decisions from timeline
-    let decisionsCount = 0;
-    sortedTimeline.forEach(e => {
-      if (e.type === 'checkpoint' && e.data?.decisions) {
-        let decisions = e.data.decisions;
-        if (typeof decisions === 'string') {
-          try {
-            decisions = JSON.parse(decisions);
-          } catch (err) {
-            // ignore
-          }
-        }
-        if (Array.isArray(decisions)) {
-          decisionsCount += decisions.length;
-        }
-      } else if (e.type === 'decision') {
-        decisionsCount++;
-      }
-    });
-    
-    // Count all file changes from timeline
-    let filesCount = 0;
-    sortedTimeline.forEach(e => {
-      if (e.type === 'file') {
-        filesCount++;
-      } else if (e.type === 'event' && e.data?.content) {
-        let content = e.data.content;
-        if (typeof content === 'string') {
-          try {
-            content = JSON.parse(content);
-          } catch (err) {
-            // ignore
-          }
-        }
-        if (content?.data?.files && Array.isArray(content.data.files)) {
-          filesCount += content.data.files.length;
-        }
-      }
-    });
-    
-    const insights = sortedTimeline.filter(e => e.type === 'insight' || e.type === 'pattern').length;
-    
-    const devEvents = sortedTimeline.filter(e => e.type === 'dev_event').length;
-    
-    // Count total learned memories
-    let learnedCount = 0;
-    sortedTimeline.forEach(e => {
-      if (e.type === 'checkpoint' && e.data?.learned_memories) {
-        let memories = e.data.learned_memories;
-        if (typeof memories === 'string') {
-          try {
-            memories = JSON.parse(memories);
-          } catch (err) {
-            // ignore
-          }
-        }
-        if (Array.isArray(memories)) {
-          learnedCount += memories.length;
-        }
-      }
-    });
-
-    return { checkpoints, decisions: decisionsCount, files: filesCount, insights, learnedCount, devEvents };
-  }, [sortedTimeline]);
+  // P-031.2.4: the header-type metrics ribbon (6 stat tiles) was removed —
+  // stats live in the session-view sidebar. Only the Full View action remains.
 
   return (
     <div className="relative h-full flex flex-col bg-zinc-950">
-      {/* Metrics Ribbon */}
-      <div className="flex items-stretch border-b border-zinc-800 bg-zinc-900/50 flex-shrink-0">
-        <div className="flex-1 px-4 py-3 border-r border-zinc-800/50 hover:bg-zinc-800/30 transition-colors">
-          <div className="text-2xl font-bold text-blue-400">{metrics.learnedCount}</div>
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mt-0.5">Learned Memories</div>
-        </div>
-        
-        <div className="flex-1 px-4 py-3 border-r border-zinc-800/50 hover:bg-zinc-800/30 transition-colors">
-          <div className="text-2xl font-bold text-orange-400">{metrics.decisions}</div>
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mt-0.5">Decisions Made</div>
-        </div>
-        
-        <div className="flex-1 px-4 py-3 border-r border-zinc-800/50 hover:bg-zinc-800/30 transition-colors">
-          <div className="text-2xl font-bold text-cyan-400">{metrics.files}</div>
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mt-0.5">Files Changed</div>
-        </div>
-        
-        <div className="flex-1 px-4 py-3 border-r border-zinc-800/50 hover:bg-zinc-800/30 transition-colors">
-          <div className="text-2xl font-bold text-yellow-400">{metrics.insights}</div>
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mt-0.5">Insights Found</div>
-        </div>
-        
-        <div className="flex-1 px-4 py-3 border-r border-zinc-800/50 hover:bg-zinc-800/30 transition-colors">
-          <div className="text-2xl font-bold text-green-400">{metrics.checkpoints}</div>
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mt-0.5">Checkpoints</div>
-        </div>
-        
-        <div className="flex-1 px-4 py-3 border-r border-zinc-800/50 hover:bg-zinc-800/30 transition-colors">
-          <div className="text-2xl font-bold text-indigo-400">{metrics.devEvents}</div>
-          <div className="text-[10px] uppercase tracking-wide text-zinc-500 mt-0.5">Dev Events</div>
-        </div>
-        
-        {/* Full View Button */}
-        {sessionId && onOpenFullView && (
+      {/* Full View action (THV host) — slim bar, no stats */}
+      {sessionId && onOpenFullView && (
+        <div className="flex justify-end border-b border-zinc-800 bg-zinc-900/50 flex-shrink-0">
           <button
             onClick={onOpenFullView}
-            className="flex-shrink-0 px-4 py-3 hover:bg-blue-900/30 transition-colors border-l border-zinc-800/50 group"
+            className="flex-shrink-0 px-4 py-2 hover:bg-blue-900/30 transition-colors border-l border-zinc-800/50 group"
             title="Open Full View"
           >
             <div className="flex items-center gap-2 text-blue-400 group-hover:text-blue-300">
-              <Maximize2 className="w-5 h-5" />
+              <Maximize2 className="w-4 h-4" />
               <div className="text-[10px] uppercase tracking-wide">Full View</div>
             </div>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Vertical Timeline - Main Content */}
       <div className="flex-1 overflow-y-auto">

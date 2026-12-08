@@ -120,6 +120,7 @@ export const DashboardLens: React.FC = () => {
             </div>
           ) : (
             <RelationshipGraph
+              hideHeader
               projects={graphProjects}
               allSessions={graphSessions}
               allDocuments={graphDocuments}

@@ -18,6 +18,8 @@ import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
 import { SessionNode } from './nodes/SessionNode';
 import { SessionDocumentsNode } from './nodes/SessionDocumentsNode';
+import { CheckpointNode } from './nodes/CheckpointNode';
+import { EventNode } from './nodes/EventNode';
 import { formatDateOnly } from '../../../utils/datetime';
 
 interface RelationshipGraphProps {
@@ -56,6 +58,15 @@ interface RelationshipGraphProps {
   onNavigateToProject?: (projectId: string) => void;
   onNavigateToSession?: (sessionId: string, projectId: string) => void;
   onNavigateToDocument?: (documentId: string) => void;
+  /** P-031.2: session checkpoints — rendered as spiral checkpoint blocks
+   *  chained cp -> next-cp, with graphEvents attached to their checkpoint. */
+  checkpoints?: any[];
+  /** P-031.2: timeline events ({id, timestamp, title}) that connect to the
+   *  first checkpoint at-or-after their timestamp (else the last one). */
+  graphEvents?: { id: string; timestamp: string; title: string }[];
+  /** P-033.3: session-viewer mode — render ONLY this session (no project
+   *  block, no sibling sessions) anchored to its checkpoint chain. */
+  viewerSessionId?: string;
 }
 
 interface GraphStats {
@@ -71,6 +82,8 @@ const nodeTypes = {
   project: ProjectNode,
   session: SessionNode,
   doclist: SessionDocumentsNode,
+  checkpoint: CheckpointNode,
+  event: EventNode,
 };
 
 // True rendered node dimensions (must match nodes/*.tsx widths)
@@ -107,11 +120,175 @@ const estimateDocListHeight = (docCount: number): number => {
 const nodeSize = (n: Node): { w: number; h: number } => {
   if (n.type === 'project') return { w: PROJECT_W, h: PROJECT_H };
   if (n.type === 'session') return { w: SESSION_W, h: SESSION_H };
+  if (n.type === 'checkpoint') return { w: 200, h: 110 };
+  if (n.type === 'event') return { w: 170, h: 64 };
   const docs = (n.data?.documents as unknown[]) || [];
   return {
     w: DOCLIST_W,
     h: estimateDocListHeight(docs.length) || DOCLIST_HEADER_H + DOCLIST_PAD * 2,
   };
+};
+
+/**
+ * T-EDGE-01 shared handle attachment: pick the dominant axis between the two
+ * node centers and pin each end to the side FACING the other node, so no line
+ * ever passes through a block. Used by the base layout edges AND the
+ * P-031.2 checkpoint chain/event edges.
+ */
+const attachEdgeHandles = (edges: Edge[], nodes: Node[]): Edge[] => {
+  const centerOf = new Map<string, { x: number; y: number }>();
+  for (const n of nodes) {
+    const { w, h } = nodeSize(n);
+    centerOf.set(n.id, { x: n.position.x + w / 2, y: n.position.y + h / 2 });
+  }
+  return edges.map(e => {
+    const sc = centerOf.get(e.source);
+    const tc = centerOf.get(e.target);
+    if (!sc || !tc) return e;
+    const dx = tc.x - sc.x;
+    const dy = tc.y - sc.y;
+    let sourceHandle: string;
+    let targetHandle: string;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      sourceHandle = dx >= 0 ? 's-right' : 's-left';
+      targetHandle = dx >= 0 ? 't-left' : 't-right';
+    } else {
+      sourceHandle = dy >= 0 ? 's-bottom' : 's-top';
+      targetHandle = dy >= 0 ? 't-top' : 't-bottom';
+    }
+    return { ...e, sourceHandle, targetHandle };
+  });
+};
+
+/**
+ * P-031.2: golden-angle spiral of checkpoint blocks placed to the RIGHT of the
+ * current layout's bounding box, plus event blocks fanned around the checkpoint
+ * they happened before (first cp with created_at >= event.ts, else the last cp).
+ * Chain edges (cp_i -> cp_{i+1}) + dashed event edges are returned with handles
+ * already attached for the given node positions.
+ */
+const buildCheckpointBlocks = (
+  checkpoints: any[],
+  graphEvents: { id: string; timestamp: string; title: string }[],
+  baseNodes: Node[],
+): { nodes: Node[]; edges: Edge[] } => {
+  const cps = [...checkpoints].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+  if (cps.length === 0) return { nodes: baseNodes, edges: [] };
+
+  // Bounding box of the existing layout (centers via nodeSize)
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of baseNodes) {
+    const { w, h } = nodeSize(n);
+    const cx = n.position.x + w / 2;
+    const cy = n.position.y + h / 2;
+    if (cx < minX) minX = cx;
+    if (cy < minY) minY = cy;
+    if (cx > maxX) maxX = cx;
+    if (cy > maxY) maxY = cy;
+  }
+  if (!Number.isFinite(maxX)) { minX = 0; maxX = 0; minY = 0; maxY = 0; }
+
+  const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ≈ 137.5° Vogel increment
+  const R0 = 130;   // spiral start radius
+  const STEP = 88;  // radial growth per checkpoint (sqrt-scaled below)
+  const CP_W = 200, CP_H = 110, EV_W = 170, EV_H = 64;
+  const cx = maxX + 420;
+  const cy = (minY + maxY) / 2;
+
+  const cpCenter = new Map<string, { x: number; y: number; angle: number }>();
+  const cpNodes: Node[] = cps.map((cp, i) => {
+    const angle = -Math.PI / 2 + i * GOLDEN;
+    const r = R0 + STEP * Math.sqrt(i);
+    const center = { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, angle };
+    const id = `cp-${cp.checkpoint_id}`;
+    cpCenter.set(id, center);
+    const created = cp.created_at ? new Date(cp.created_at) : null;
+    return {
+      id,
+      type: 'checkpoint',
+      position: { x: center.x - CP_W / 2, y: center.y - CP_H / 2 },
+      data: {
+        checkpoint: cp,
+        checkpointId: cp.checkpoint_id,
+        index: i + 1,
+        total: cps.length,
+        title: cp.title || cp.summary || 'Checkpoint',
+        date: created ? created.toLocaleDateString() : '',
+      },
+    } as Node;
+  });
+
+  // Group events under the checkpoint they happened before
+  const groups: { cpId: string; events: typeof graphEvents }[] = cps.map(cp => ({
+    cpId: `cp-${cp.checkpoint_id}`,
+    events: [],
+  }));
+  const evSorted = [...graphEvents].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+  for (const ev of evSorted) {
+    const t = new Date(ev.timestamp).getTime();
+    let idx = cps.findIndex(cp => new Date(cp.created_at).getTime() >= t);
+    if (idx === -1) idx = cps.length - 1; // after the last checkpoint -> last cp
+    if (idx < 0) continue;
+    groups[idx].events.push(ev);
+  }
+
+  const evNodes: Node[] = [];
+  const evEdges: Edge[] = [];
+  groups.forEach((g, gi) => {
+    const center = cpCenter.get(g.cpId);
+    if (!center) return;
+    const m = g.events.length;
+    const spread = Math.min(0.62, 2.3 / Math.max(m, 1));
+    g.events.forEach((ev, k) => {
+      // Fan opposite the spiral travel direction, slight ring stagger
+      const a = center.angle + Math.PI + (k - (m - 1) / 2) * spread;
+      const r = 150 + (k % 2) * 48;
+      const ex = center.x + Math.cos(a) * r;
+      const ey = center.y + Math.sin(a) * r;
+      evNodes.push({
+        id: ev.id,
+        type: 'event',
+        position: { x: ex - EV_W / 2, y: ey - EV_H / 2 },
+        data: { title: ev.title, timestamp: ev.timestamp },
+      } as Node);
+      evEdges.push({
+        id: `edge-${ev.id}-${g.cpId}`,
+        source: ev.id,
+        target: g.cpId,
+        type: 'straight',
+        style: { stroke: '#a855f7', strokeDasharray: '5 4', strokeWidth: 1.5 },
+      });
+    });
+    void gi;
+  });
+
+  // Chain: each checkpoint connects to its next checkpoint
+  const chainEdges: Edge[] = cps.slice(0, -1).map((_, i) => ({
+    id: `edge-cp-chain-${i}`,
+    source: `cp-${cps[i].checkpoint_id}`,
+    target: `cp-${cps[i + 1].checkpoint_id}`,
+    type: 'straight',
+    style: { stroke: '#f59e0b', strokeWidth: 2 },
+  }));
+
+  // P-033.3: the viewed session anchors into its checkpoint chain
+  const anchorEdges: Edge[] = baseNodes
+    .filter(n => n.type === 'session')
+    .map(n => ({
+      id: `edge-${n.id}-cp-anchor`,
+      source: n.id,
+      target: `cp-${cps[0].checkpoint_id}`,
+      type: 'straight',
+      style: { stroke: '#f59e0b', strokeWidth: 2 },
+    }));
+
+  const nodes = [...baseNodes, ...cpNodes, ...evNodes];
+  const edges = attachEdgeHandles([...anchorEdges, ...chainEdges, ...evEdges], nodes);
+  return { nodes, edges };
 };
 
 export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
@@ -132,6 +309,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   onNavigateToProject,
   onNavigateToSession,
   onNavigateToDocument,
+  checkpoints,
+  graphEvents,
+  viewerSessionId,
 }) => {
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [showProjects, setShowProjects] = useState(true);
@@ -157,6 +337,35 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const { nodes: initialNodes, edges: initialEdges, stats, orphanSessionIds, orphanDocumentIds } = useMemo(() => {
     const nodes: Node[] = [];
     const edges: Edge[] = [];
+
+    // P-033.3: session-viewer mode — the graph belongs to ONE session, so the
+    // project block and sibling sessions are never rendered. Just the session
+    // node (anchor for the checkpoint chain built later).
+    if (viewerSessionId) {
+      const s = allSessions.find(x => (x.session_id || x.id) === viewerSessionId);
+      if (s) {
+        const sid = s.session_id || s.id;
+        nodes.push({
+          id: `session-${sid}`,
+          type: 'session',
+          position: { x: 40, y: 40 },
+          data: {
+            session: s,
+            documentCount:
+              allDocuments.filter(d => d.session_id === sid).length || s.document_count || 0,
+            onNavigate: () => navRef.current.onNavigateToSession?.(sid, s.project_id || ''),
+          },
+        });
+      }
+      const viewerStats: GraphStats = {
+        totalProjects: 0,
+        totalSessions: s ? 1 : 0,
+        totalDocuments: 0,
+        orphanedSessions: 0,
+        orphanedDocuments: 0,
+      };
+      return { nodes, edges, stats: viewerStats, orphanSessionIds: [], orphanDocumentIds: [] };
+    }
 
     // Precomputed lookup maps — O(1) access instead of O(N) filters inside recursion
     const sessionsByProject = new Map<string, SessionListItem[]>();
@@ -421,7 +630,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
     return { nodes, edges, stats, orphanSessionIds, orphanDocumentIds };
     // NOTE: navigation callbacks intentionally excluded — read through navRef
-  }, [projects, allSessions, allDocuments, showDocuments, projectStats]);
+  }, [projects, allSessions, allDocuments, showDocuments, projectStats, viewerSessionId]);
 
   // T-LAY-01: Spider (radial) layout — zero-dependency re-position pass over
   // the tree structure (BFS depth → concentric rings, recursive angular
@@ -544,31 +753,23 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       layoutMode === 'spider'
         ? initialEdges.map(e => ({ ...e, type: 'straight' as const }))
         : initialEdges;
-
-    const centerOf = new Map<string, { x: number; y: number }>();
-    for (const n of displayNodes) {
-      const { w, h } = nodeSize(n);
-      centerOf.set(n.id, { x: n.position.x + w / 2, y: n.position.y + h / 2 });
-    }
-
-    return base.map(e => {
-      const sc = centerOf.get(e.source);
-      const tc = centerOf.get(e.target);
-      if (!sc || !tc) return e;
-      const dx = tc.x - sc.x;
-      const dy = tc.y - sc.y;
-      let sourceHandle: string;
-      let targetHandle: string;
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        sourceHandle = dx >= 0 ? 's-right' : 's-left';
-        targetHandle = dx >= 0 ? 't-left' : 't-right';
-      } else {
-        sourceHandle = dy >= 0 ? 's-bottom' : 's-top';
-        targetHandle = dy >= 0 ? 't-top' : 't-bottom';
-      }
-      return { ...e, sourceHandle, targetHandle };
-    });
+    return attachEdgeHandles(base, displayNodes);
   }, [layoutMode, initialEdges, displayNodes]);
+
+  // P-031.2: append the checkpoint spiral + event blocks AFTER the layout pass
+  // (tree bbox for tree mode, radial bbox for spider mode) and attach handles
+  // against the final positions. Without checkpoints this is a pass-through.
+  const { nodes: finalNodes, edges: checkpointEdges } = useMemo(() => {
+    if (!checkpoints || checkpoints.length === 0) {
+      return { nodes: displayNodes, edges: [] as Edge[] };
+    }
+    return buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes);
+  }, [displayNodes, checkpoints, graphEvents]);
+
+  const finalEdges = useMemo(
+    () => (checkpointEdges.length > 0 ? [...displayEdges, ...checkpointEdges] : displayEdges),
+    [displayEdges, checkpointEdges],
+  );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -583,9 +784,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // Re-sync graph when underlying data or layout mode changes (fixes stale-node
   // bug). User-dragged positions are discarded on data change — data is truth.
   useEffect(() => {
-    setNodes(displayNodes);
-    setEdges(displayEdges);
-  }, [displayNodes, displayEdges, setNodes, setEdges]);
+    setNodes(finalNodes);
+    setEdges(finalEdges);
+  }, [finalNodes, finalEdges, setNodes, setEdges]);
 
   // Bridge layer (T-GRAPH-03 / T-INT-02): animate fitView when the focus
   // scope OR the layout mode changes. Runs AFTER the re-sync effect above so
@@ -593,8 +794,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // (the selection stays centered) with a sane maxZoom, else frame the whole
   // scope. T-TIER-02: minZoom floor keeps node text legible.
   const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
-  const layoutSignal = `${focusKey ?? ''}|${layoutMode}`;
-  const prevFocusKeyRef = useRef(layoutSignal);
+  // cp count joins the signal so adding/removing checkpoint blocks re-frames;
+  // when checkpoints are present the ref starts null so the FIRST run fires
+  // (mount fitView otherwise only sees the pre-sync nodes and misses the spiral).
+  const layoutSignal = `${focusKey ?? ''}|${layoutMode}|cp${checkpoints?.length ?? 0}`;
+  const prevFocusKeyRef = useRef<string | null>(
+    checkpoints && checkpoints.length > 0 ? null : layoutSignal,
+  );
   useEffect(() => {
     if (prevFocusKeyRef.current === layoutSignal) return;
     prevFocusKeyRef.current = layoutSignal;
@@ -615,6 +821,44 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     }, 60);
     return () => window.clearTimeout(timer);
   }, [layoutSignal]);
+
+  // P-031.2 (2.1): refit when the canvas BECOMES visible. FullViewer mounts
+  // every lens/tab via display:none, so ReactFlow's fitView-on-init runs at
+  // 0x0 and the viewport stays "compacted" until something forces a refit.
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const wasHiddenRef = useRef(false);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const fitNow = () => {
+      const instance = rfInstanceRef.current;
+      if (!instance) return;
+      const base = { duration: 0, padding: 0.15, minZoom: 0.55 };
+      const fitIds = fitIdsRef.current;
+      if (fitIds && fitIds.length > 0) {
+        const idSet = new Set(fitIds);
+        const targets = nodesRef.current.filter(n => idSet.has(n.id));
+        if (targets.length > 0) {
+          instance.fitView({ ...base, nodes: targets, maxZoom: 1.5 });
+          return;
+        }
+      }
+      instance.fitView(base);
+    };
+    const ro = new ResizeObserver(() => {
+      const visible = el.clientWidth > 0 && el.clientHeight > 0;
+      if (visible && wasHiddenRef.current) {
+        wasHiddenRef.current = false;
+        // Defer one frame so ReactFlow re-measures the freshly-shown container.
+        window.setTimeout(fitNow, 50);
+      } else if (!visible) {
+        wasHiddenRef.current = true;
+      }
+    });
+    ro.observe(el);
+    if (el.clientWidth === 0 || el.clientHeight === 0) wasHiddenRef.current = true;
+    return () => ro.disconnect();
+  }, []);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
@@ -779,36 +1023,42 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       )}
 
       {/* Controls Bar */}
-      <div className="flex items-center justify-between px-6 py-3 border-b border-zinc-800 bg-zinc-900/50">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-zinc-900/50">
         <div className="flex items-center gap-4">
-          <div className="text-sm font-medium text-zinc-300">Filter:</div>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showProjects}
-              onChange={(e) => setShowProjects(e.target.checked)}
-              className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-purple-600 focus:ring-purple-500"
-            />
-            <span className="text-sm text-zinc-300">Projects</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showSessions}
-              onChange={(e) => setShowSessions(e.target.checked)}
-              className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-blue-600 focus:ring-blue-500"
-            />
-            <span className="text-sm text-zinc-300">Sessions</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showDocuments}
-              onChange={(e) => setShowDocuments(e.target.checked)}
-              className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-pink-600 focus:ring-pink-500"
-            />
-            <span className="text-sm text-zinc-300">Documents</span>
-          </label>
+          {/* P-033.3: session viewer — project/sessions/documents filters are
+              not allowed (the graph only ever shows the one session). */}
+          {!viewerSessionId && (
+            <>
+              <div className="text-sm font-medium text-zinc-300">Filter:</div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showProjects}
+                  onChange={(e) => setShowProjects(e.target.checked)}
+                  className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-purple-600 focus:ring-purple-500"
+                />
+                <span className="text-sm text-zinc-300">Projects</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showSessions}
+                  onChange={(e) => setShowSessions(e.target.checked)}
+                  className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-blue-600 focus:ring-blue-500"
+                />
+                <span className="text-sm text-zinc-300">Sessions</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showDocuments}
+                  onChange={(e) => setShowDocuments(e.target.checked)}
+                  className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-pink-600 focus:ring-pink-500"
+                />
+                <span className="text-sm text-zinc-300">Documents</span>
+              </label>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-4">
@@ -917,7 +1167,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       </div>
 
       {/* Graph Canvas */}
-      <div className="flex-1 relative min-h-0">
+      <div ref={canvasRef} className="flex-1 relative min-h-0">
         {/* key forces a remount (and thus fitView) when the visible node set
             changes shape — otherwise the viewport stays zoomed into empty space */}
         <ReactFlow
@@ -966,6 +1216,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               if (node.type === 'project') return '#581c87';
               if (node.type === 'session') return '#1e3a8a';
               if (node.type === 'doclist') return '#831843';
+              if (node.type === 'checkpoint') return '#b45309';
+              if (node.type === 'event') return '#7e22ce';
               return '#27272a';
             }}
             maskColor="rgba(0, 0, 0, 0.6)"

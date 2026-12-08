@@ -260,7 +260,10 @@ export function PlaygroundProvider({ children }: { children: React.ReactNode }) 
     return saved ? parseInt(saved, 10) : 1;
   });
   const [refreshKeys, setRefreshKeys] = useState<Record<string, number>>({});
-  const [showTerminalHeader, setShowTerminalHeader] = useState(true);
+  // Hidden by default (P-031.1): the terminal/agent playground header strip
+  // ("Terminal Playground / Platform / Session / Refresh UI / status") starts
+  // hidden on ALL playgrounds; the Eye button in the tab strip re-shows it.
+  const [showTerminalHeader, setShowTerminalHeader] = useState(false);
 
   // Map-based viewport registry — both PlaygroundLens and CombinedView register their viewport divs.
   // The visible one (offsetParent !== null) provides coordinates for the shared terminal overlay.

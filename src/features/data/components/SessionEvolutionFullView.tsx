@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { SessionFullViewProps, EventTypeFilters, SessionFullData } from '../types/SessionFullViewTypes';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
 import { SessionMetadataSidebar } from './SessionMetadataSidebar';
@@ -32,7 +32,12 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [allProjectSessions, setAllProjectSessions] = useState<any[]>([]);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // P-031.2.3: session-view left panel starts COLLAPSED — the w-12 rail shows
+  // the 6 stats + prompt states; expand via the chevron.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  // P-031.2.3: prompt-based states (total prompts, cycle x/5, phase) for the
+  // collapsed rail — loaded from sessions.session_state via prompt tracker.
+  const [promptSummary, setPromptSummary] = useState<{ total: number; cycle: number; phase?: string } | null>(null);
   const loadRef = useRef(false);
   const modalRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -66,6 +71,22 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
         documents = await taqwinDataService.getSessionDocuments(sessionId) || [];
       } catch (err) {
         logger.warn('session_timeline', 'Failed to load documents', { error: String(err) });
+      }
+
+      // P-031.2.3: prompt-based states for the collapsed sidebar rail
+      // (prompts total, current cycle, phase). Best-effort — rail degrades to
+      // stats-only when the prompt tables/session_state are unavailable.
+      try {
+        const pd = await taqwinDataService.getSessionPromptData(sessionId);
+        const pt = pd.state?.prompt_tracker;
+        setPromptSummary({
+          total: pt?.total_prompts ?? pd.prompts?.length ?? 0,
+          cycle: pt?.current_cycle ?? 0,
+          phase: pd.state?.phase,
+        });
+      } catch (err) {
+        logger.warn('session_timeline', 'Prompt summary load failed', { error: String(err) });
+        setPromptSummary(null);
       }
       
       // Load all sessions from the same project for the graph
@@ -349,12 +370,38 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
     return true;
   }) || [];
 
+  // P-031.2.2: events for the relationship-graph checkpoint blocks — each
+  // connects to the checkpoint it happened before.
+  const graphEvents = useMemo(() => {
+    const tl = sessionData?.timeline || [];
+    return tl
+      .filter(t => t.type === 'event' || t.type === 'dev_event')
+      .map((t, i) => {
+        const d: any = t.data || {};
+        let content: any = d.content;
+        if (typeof content === 'string') {
+          try { content = JSON.parse(content); } catch { content = null; }
+        }
+        const title =
+          d.trigger ||
+          content?.trigger ||
+          content?.data?.trigger ||
+          d.title ||
+          d.event_type ||
+          (t.type === 'dev_event' ? 'dev event' : 'event');
+        return { id: `ev-${d.event_id ?? i}`, timestamp: t.timestamp, title: String(title) };
+      });
+  }, [sessionData]);
+
   return (
     <div
       ref={modalRef}
       tabIndex={-1}
       className={`${
-        embedded ? 'relative' : 'fixed inset-0'
+        // P-033.4: embedded root must FILL the host flex column (flex-1
+        // min-h-0) — plain `relative` auto-sized to content, leaving empty
+        // space under the canvas at the bottom of the pane.
+        embedded ? 'relative flex-1 min-h-0' : 'fixed inset-0'
       } z-50 bg-zinc-950 flex overflow-hidden`}
       role="dialog"
       aria-modal="true"
@@ -367,6 +414,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
         loading={loading}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(prev => !prev)}
+        promptSummary={promptSummary}
       />
 
       {/* Main Content Area */}
@@ -424,6 +472,9 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
                 <RelationshipGraph
                   variant="embedded"
                   hideHeader
+                  viewerSessionId={sessionId}
+                  checkpoints={sessionData.checkpoints}
+                  graphEvents={graphEvents}
                   projects={sessionData.session.project_id ? [{
                     project_id: sessionData.session.project_id,
                     project_name: sessionData.session.project_name || sessionData.session.project_id,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Activity, Network, Download, CheckSquare, MessageSquare } from 'lucide-react';
+import { X, Activity, Network, Download, CheckSquare, Square, MessageSquare, ChevronDown } from 'lucide-react';
 import { EventTypeFilters, ExportFormat } from '../types/SessionFullViewTypes';
 
 interface FullViewHeaderProps {
@@ -11,6 +11,17 @@ interface FullViewHeaderProps {
   onClose: () => void;
 }
 
+// P-033.1: the six timeline filters live in a Show dropdown (collapsed by
+// default) instead of six inline chips.
+const FILTER_ITEMS: { key: keyof EventTypeFilters; label: string; color: string }[] = [
+  { key: 'checkpoints', label: 'Checkpoints', color: 'text-blue-400' },
+  { key: 'events', label: 'Events', color: 'text-purple-400' },
+  { key: 'decisions', label: 'Decisions', color: 'text-orange-400' },
+  { key: 'insights', label: 'Insights', color: 'text-yellow-400' },
+  { key: 'files', label: 'Files', color: 'text-cyan-400' },
+  { key: 'documents', label: 'Documents', color: 'text-pink-400' },
+];
+
 export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
   activeView,
   onViewChange,
@@ -20,6 +31,7 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
   onClose,
 }) => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [showMenuOpen, setShowMenuOpen] = useState(false);
 
   const exportFormats: ExportFormat[] = [
     { type: 'json', label: 'Export as JSON' },
@@ -50,45 +62,55 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
         />
       </div>
 
-      {/* Center: Filters (Only for Timeline View) */}
+      {/* Center: Show dropdown (timeline filters — collapsed by default) */}
       {activeView === 'timeline' && (
-        <div className="flex items-center gap-3">
-          <FilterToggle
-            label="Checkpoints"
-            active={filters.checkpoints}
-            onChange={(v) => onFilterChange({ ...filters, checkpoints: v })}
-            color="blue"
-          />
-          <FilterToggle
-            label="Events"
-            active={filters.events}
-            onChange={(v) => onFilterChange({ ...filters, events: v })}
-            color="purple"
-          />
-          <FilterToggle
-            label="Decisions"
-            active={filters.decisions}
-            onChange={(v) => onFilterChange({ ...filters, decisions: v })}
-            color="orange"
-          />
-          <FilterToggle
-            label="Insights"
-            active={filters.insights}
-            onChange={(v) => onFilterChange({ ...filters, insights: v })}
-            color="yellow"
-          />
-          <FilterToggle
-            label="Files"
-            active={filters.files}
-            onChange={(v) => onFilterChange({ ...filters, files: v })}
-            color="cyan"
-          />
-          <FilterToggle
-            label="Documents"
-            active={filters.documents}
-            onChange={(v) => onFilterChange({ ...filters, documents: v })}
-            color="pink"
-          />
+        <div className="relative">
+          <button
+            onClick={() => setShowMenuOpen(v => !v)}
+            aria-expanded={showMenuOpen}
+            aria-haspopup="true"
+            className={`px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 transition-all ${
+              showMenuOpen
+                ? 'border-blue-600 bg-blue-600/20 text-blue-300'
+                : 'border-zinc-700 bg-zinc-800/50 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+            }`}
+            title="Show timeline entries"
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+            <span>Show</span>
+            <ChevronDown className={`w-3 h-3 transition-transform ${showMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showMenuOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowMenuOpen(false)}
+              />
+              <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-48 bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl z-50 py-1.5">
+                {FILTER_ITEMS.map(item => {
+                  const active = filters[item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      onClick={() => onFilterChange({ ...filters, [item.key]: !active })}
+                      aria-pressed={active}
+                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs font-medium transition-colors ${
+                        active ? 'text-zinc-100 hover:bg-zinc-700' : 'text-zinc-500 hover:bg-zinc-700 hover:text-zinc-300'
+                      }`}
+                    >
+                      {active ? (
+                        <CheckSquare className={`w-3.5 h-3.5 ${item.color}`} />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-zinc-600" />
+                      )}
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -167,40 +189,6 @@ const TabButton: React.FC<TabButtonProps> = ({ active, onClick, icon: Icon, labe
       }`}
     >
       <Icon className="w-4 h-4" />
-      <span>{label}</span>
-    </button>
-  );
-};
-
-// FilterToggle Component
-interface FilterToggleProps {
-  label: string;
-  active: boolean;
-  onChange: (active: boolean) => void;
-  color: string;
-}
-
-const FilterToggle: React.FC<FilterToggleProps> = ({ label, active, onChange, color }) => {
-  const colorClasses: Record<string, string> = {
-    blue: 'border-blue-600 bg-blue-600/20 text-blue-300',
-    purple: 'border-purple-600 bg-purple-600/20 text-purple-300',
-    orange: 'border-orange-600 bg-orange-600/20 text-orange-300',
-    yellow: 'border-yellow-600 bg-yellow-600/20 text-yellow-300',
-    cyan: 'border-cyan-600 bg-cyan-600/20 text-cyan-300',
-    pink: 'border-pink-600 bg-pink-600/20 text-pink-300',
-  };
-
-  const inactiveClass = 'border-zinc-700 bg-zinc-800/50 text-zinc-500';
-  const classes = active ? colorClasses[color] : inactiveClass;
-
-  return (
-    <button
-      onClick={() => onChange(!active)}
-      aria-pressed={active}
-      className={`px-2 py-1 text-xs font-medium rounded border flex items-center gap-1.5 transition-all hover:opacity-80 ${classes}`}
-      title={`Toggle ${label}`}
-    >
-      <CheckSquare className={`w-3 h-3 ${active ? '' : 'opacity-50'}`} />
       <span>{label}</span>
     </button>
   );
