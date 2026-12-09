@@ -37,7 +37,6 @@ export interface FullViewerState {
   secondaryLens?: LensType;
   rightPanel: RightPanelContent;
   sessionContext: SessionContext;
-  showActivityBar: boolean;
   navigation: NavigationState;
   /** Pending deep-link into Explorer's SQLite browser (from integrity rows) */
   sqliteNavigateRequest?: SqliteNavigateRequest | null;

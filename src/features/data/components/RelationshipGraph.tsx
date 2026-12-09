@@ -194,6 +194,36 @@ const attachEdgeHandles = (edges: Edge[], nodes: Node[]): Edge[] => {
 };
 
 /**
+ * P-045: flag the newest checkpoint and newest event with `data.latest` so
+ * the cards render a breathing background glow marking "the last node".
+ */
+const markLatestNodes = (nodes: Node[]): Node[] => {
+  let cpId: string | null = null;
+  let cpT = -Infinity;
+  let evId: string | null = null;
+  let evT = -Infinity;
+  for (const n of nodes) {
+    if (n.type === 'checkpoint') {
+      const t = new Date(n.data?.checkpoint?.created_at || 0).getTime();
+      if (Number.isFinite(t) && t >= cpT) {
+        cpT = t;
+        cpId = n.id;
+      }
+    } else if (n.type === 'event') {
+      const t = new Date(n.data?.timestamp || 0).getTime();
+      if (Number.isFinite(t) && t >= evT) {
+        evT = t;
+        evId = n.id;
+      }
+    }
+  }
+  if (!cpId && !evId) return nodes;
+  return nodes.map(n =>
+    n.id === cpId || n.id === evId ? { ...n, data: { ...n.data, latest: true } } : n,
+  );
+};
+
+/**
  * P-031.2 / P-035: checkpoint blocks + their event children, placement-aware.
  *  - 'vertical'    → vertical org-chart chain under the viewed session, events
  *                    in a 4-column grid beside each checkpoint (tree, portrait).
@@ -1168,7 +1198,11 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         ? 'lane-right'
         : 'lane-bottom'; // cluster / hex
     const built = buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, placement);
-    return { nodes: resolveCollisionsAABB(built.nodes, nodeSize, 24, 80), edges: built.edges };
+    // P-045: newest checkpoint/event get the breathing background glow
+    return {
+      nodes: resolveCollisionsAABB(markLatestNodes(built.nodes), nodeSize, 24, 80),
+      edges: built.edges,
+    };
   }, [displayNodes, checkpoints, graphEvents, layoutMode, treeH]);
 
   // P-038 Phase 4: every edge routes through the obstacle-aware custom type;

@@ -90,8 +90,10 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
   const [expandedPrompt, setExpandedPrompt] = useState<string | null>(null);
   const [expandedCycle, setExpandedCycle] = useState<string | null>(null);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
-  // P-044: focus tabs — one data domain at a time instead of one long list
-  const [activeTab, setActiveTab] = useState<'state' | 'cycles' | 'prompts' | 'tickets'>('state');
+  // P-045: State is a FIXED section (never a tab); the tabs below it pick
+  // which of the CPT lists is focused. One shared asc/desc sort toggle.
+  const [activeTab, setActiveTab] = useState<'cycles' | 'prompts' | 'tickets'>('cycles');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
 
   useEffect(() => {
     let cancelled = false;
@@ -188,40 +190,36 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
   }
 
   const TABS: { id: typeof activeTab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: 'state', label: 'State', icon: <Flag className="w-3.5 h-3.5" /> },
     { id: 'cycles', label: 'Cycles', icon: <Radio className="w-3.5 h-3.5" />, count: cycles.length },
     { id: 'prompts', label: 'Prompts', icon: <MessageSquare className="w-3.5 h-3.5" />, count: prompts.length },
     { id: 'tickets', label: 'Tickets', icon: <Ticket className="w-3.5 h-3.5" />, count: tickets.length },
   ];
 
+  // P-045: shared sort for the CPT lists — one asc/desc toggle beside the tabs
+  const cmpNum = (a: number, b: number) => (sortDir === 'desc' ? b - a : a - b);
+  const timeOf = (v: any, fallback = 0) => {
+    const t = v ? new Date(v).getTime() : NaN;
+    return Number.isFinite(t) ? t : fallback;
+  };
+  const sortedCycles = [...cycles].sort((a, b) =>
+    cmpNum(
+      timeOf(a.started_at, Number(a.cycle_number) || 0),
+      timeOf(b.started_at, Number(b.cycle_number) || 0),
+    ),
+  );
+  const sortedPrompts = [...prompts].sort((a, b) =>
+    cmpNum(
+      timeOf(a.created_at, Number(a.prompt_number) || 0),
+      timeOf(b.created_at, Number(b.prompt_number) || 0),
+    ),
+  );
+  const sortedTickets = [...tickets].sort((a, b) =>
+    cmpNum(timeOf(a.created_at), timeOf(b.created_at)),
+  );
+
   return (
     <div className="h-full overflow-y-auto p-6 text-sm">
-      {/* P-044: focus tabs — click a tab to show only that domain's data */}
-      <div className="flex items-center gap-1 mb-5 border-b border-zinc-800 pb-2" role="tablist">
-        {TABS.map(tab => (
-          <button
-            key={tab.id}
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-t transition-colors ${
-              activeTab === tab.id
-                ? 'bg-blue-600/15 text-blue-300 border-b-2 border-blue-500 -mb-[2px]'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-            {tab.count !== undefined && (
-              <span className="text-[10px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-400">{tab.count}</span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      <div className="space-y-7">
-      {/* ── 1. STATE (session_state blob) ─────────────────────────────── */}
-      {activeTab === 'state' && (
+      {/* ── 1. STATE (session_state blob) — FIXED, never a tab ────────── */}
       <section>
         <SectionHeader icon={<Flag className="w-3.5 h-3.5" />} title="Session State" />
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -299,14 +297,57 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
           </div>
         )}
       </section>
-      )}
 
+      {/* P-045: CPT tab selection + single sort toggle (State stays fixed above) */}
+      <div className="flex items-center justify-between gap-3 mt-6 mb-5 border-b border-zinc-800 pb-2">
+        <div className="flex items-center gap-1" role="tablist">
+          {TABS.map(tab => (
+            <button
+              key={tab.id}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-t transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-blue-600/15 text-blue-300 border-b-2 border-blue-500 -mb-[2px]'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+              }`}
+            >
+              {tab.icon}
+              {tab.label}
+              {tab.count !== undefined && (
+                <span className="text-[10px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-400">{tab.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <button
+          onClick={() => setSortDir(d => (d === 'desc' ? 'asc' : 'desc'))}
+          className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium rounded border border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500 transition-colors"
+          title={
+            sortDir === 'desc'
+              ? 'Sorted newest first — click for oldest first'
+              : 'Sorted oldest first — click for newest first'
+          }
+          aria-label={`Sort order: ${sortDir === 'desc' ? 'descending' : 'ascending'}`}
+        >
+          {/* P-045: inline up/down arrows (no icon dependency) — the active
+              direction is highlighted */}
+          <span className="flex flex-col items-center leading-none" aria-hidden="true">
+            <span className={`text-[7px] ${sortDir === 'asc' ? 'text-blue-300' : 'text-zinc-600'}`}>▲</span>
+            <span className={`text-[7px] ${sortDir === 'desc' ? 'text-blue-300' : 'text-zinc-600'}`}>▼</span>
+          </span>
+          {sortDir === 'desc' ? 'DESC' : 'ASC'}
+        </button>
+      </div>
+
+      <div className="space-y-7">
       {/* ── 2. CYCLES ─────────────────────────────────────────────────── */}
-      {activeTab === 'cycles' && cycles.length > 0 && (
+      {activeTab === 'cycles' && sortedCycles.length > 0 && (
         <section>
           <SectionHeader icon={<Radio className="w-3.5 h-3.5" />} title="Cycles" count={cycles.length} />
           <div className="space-y-2">
-            {cycles.map((c: any) => {
+            {sortedCycles.map((c: any) => {
               const key = String(c.cycle_key ?? c.cycle_number);
               const isOpen = expandedCycle === key;
               const num = Number(c.cycle_number);
@@ -378,7 +419,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
             count={prompts.length}
           />
           <div className="space-y-2">
-            {prompts.map((p: any) => {
+            {sortedPrompts.map((p: any) => {
               const key = String(p.prompt_id);
               const isOpen = expandedPrompt === key;
               const rawText = String(p.raw_text || '');
@@ -456,7 +497,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
         <section>
           <SectionHeader icon={<Ticket className="w-3.5 h-3.5" />} title="Tickets" count={tickets.length} />
           <div className="space-y-2">
-            {tickets.map((t: any) => {
+            {sortedTickets.map((t: any) => {
               const key = String(t.ticket_id);
               const isOpen = expandedTicket === key;
               return (
@@ -530,13 +571,12 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
         </section>
       )}
 
-      {/* Empty state for a selected tab with no rows */}
-      {activeTab !== 'state' &&
-        (activeTab === 'cycles' ? cycles : activeTab === 'prompts' ? prompts : tickets).length === 0 && (
-          <div className="text-center text-zinc-600 text-xs py-10">
-            No {activeTab} data for this session
-          </div>
-        )}
+      {/* Empty state for a CPT tab with no rows */}
+      {(activeTab === 'cycles' ? cycles : activeTab === 'prompts' ? prompts : tickets).length === 0 && (
+        <div className="text-center text-zinc-600 text-xs py-10">
+          No {activeTab} data for this session
+        </div>
+      )}
       </div>
     </div>
   );

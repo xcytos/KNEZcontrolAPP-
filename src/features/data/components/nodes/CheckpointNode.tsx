@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { Handle, Position, NodeProps } from 'reactflow';
 import { Calendar } from 'lucide-react';
 
@@ -9,6 +9,14 @@ import { Calendar } from 'lucide-react';
  * Rendered size MUST match nodeSize() in RelationshipGraph (200x110).
  */
 export const CheckpointNode = memo(({ data }: NodeProps) => {
+  // P-045: selection glow + optional breathing glow for the LATEST checkpoint
+  const cardStyle: CSSProperties = {};
+  if (data.selected) {
+    cardStyle.boxShadow = '0 0 0 2px #f4f4f5, 0 0 28px rgba(168,85,247,0.45)';
+  }
+  if (data.latest) {
+    (cardStyle as Record<string, string>)['--latest-glow'] = '245, 158, 11';
+  }
   return (
     <div className="group">
       <Handle type="target" position={Position.Top} id="t-top" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
@@ -23,12 +31,8 @@ export const CheckpointNode = memo(({ data }: NodeProps) => {
       <div
         className={`graph-card w-[200px] h-[110px] bg-zinc-900 border border-amber-500/50 rounded-xl overflow-hidden shadow-lg hover:shadow-amber-600/40 transition-all cursor-pointer flex flex-col ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
-        }`}
-        style={
-          data.selected
-            ? { boxShadow: '0 0 0 2px #f4f4f5, 0 0 28px rgba(168,85,247,0.45)' }
-            : undefined
-        }
+        } ${data.latest ? 'graph-card-latest' : ''}`}
+        style={cardStyle}
       >
         {/* P-043: header strip in the node color — checkpoint id only (the id
             already carries the number, so CP / #index badges were redundant) */}

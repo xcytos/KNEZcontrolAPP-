@@ -10,7 +10,6 @@ interface FullViewerContextType extends FullViewerState {
   setSecondaryLens: (lens?: LensType) => void;
   setRightPanel: (panel: RightPanelContent) => void;
   setSessionContext: (ctx: Record<string, any>) => void;
-  toggleActivityBar: () => void;
   cycleLayoutMode: () => void;
   setActiveSubTab: (tab: DashboardSubTab) => void;
   setViewLevel: (level: ViewLevel) => void;
@@ -44,7 +43,6 @@ const defaultState: FullViewerState = {
   layoutMode: 'split',
   rightPanel: 'none',
   sessionContext: {},
-  showActivityBar: true,
   navigation: defaultNavigation,
 };
 
@@ -131,10 +129,6 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     // loop ("Maximum update depth exceeded").
   }, [session.setSession, session.setProject]);
 
-  const toggleActivityBar = useCallback(() => {
-    setState(prev => ({ ...prev, showActivityBar: !prev.showActivityBar }));
-  }, []);
-
   const cycleLayoutMode = useCallback(() => {
     setState(prev => {
       const modes: LayoutMode[] = ['split', 'compact', 'focus'];
@@ -204,7 +198,6 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
       setSecondaryLens,
       setRightPanel,
       setSessionContext,
-      toggleActivityBar,
       cycleLayoutMode,
       setActiveSubTab,
       setViewLevel,
