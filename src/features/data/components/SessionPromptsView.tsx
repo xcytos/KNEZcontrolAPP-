@@ -217,6 +217,46 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
     cmpNum(timeOf(a.created_at), timeOf(b.created_at)),
   );
 
+  // P-049: per-cycle prompt range badge — "P1-P5" from the prompts that
+  // belong to each cycle (p.cycle === cycle_number).
+  const cyclePromptRange = new Map<string, string>();
+  cycles.forEach((c: any) => {
+    const nums = prompts
+      .filter((p: any) => Number(p.cycle) === Number(c.cycle_number))
+      .map((p: any) => Number(p.prompt_number))
+      .filter((n: number) => Number.isFinite(n) && n > 0);
+    if (nums.length > 0) {
+      const lo = Math.min(...nums);
+      const hi = Math.max(...nums);
+      cyclePromptRange.set(
+        String(c.cycle_key ?? c.cycle_number),
+        lo === hi ? `P${lo}` : `P${lo}-P${hi}`,
+      );
+    }
+  });
+
+  // P-049: tickets grouped by the prompt that created them (order follows
+  // the sorted ticket list — newest group first under DESC).
+  const promptInfoById = new Map<string, { num: number | null; cycle: any }>();
+  prompts.forEach((p: any) => {
+    promptInfoById.set(String(p.prompt_id), {
+      num: Number.isFinite(Number(p.prompt_number)) ? Number(p.prompt_number) : null,
+      cycle: p.cycle ?? null,
+    });
+  });
+  const ticketGroups: { id: string; list: any[] }[] = [];
+  const groupIndexById = new Map<string, number>();
+  sortedTickets.forEach((t: any) => {
+    const gid = t.prompt_id ? String(t.prompt_id) : '';
+    let gi = groupIndexById.get(gid);
+    if (gi === undefined) {
+      gi = ticketGroups.length;
+      groupIndexById.set(gid, gi);
+      ticketGroups.push({ id: gid, list: [] });
+    }
+    ticketGroups[gi].list.push(t);
+  });
+
   return (
     <div className="h-full overflow-y-auto p-6 text-sm">
       {/* ── 1. STATE (session_state blob) — FIXED, never a tab ────────── */}
@@ -365,6 +405,12 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                     <span className="text-xs font-bold text-blue-300 font-mono flex-shrink-0">
                       Cycle {Number.isNaN(num) ? key : num}
                     </span>
+                    {/* P-049: start–end prompt range for this cycle (P1-P5) */}
+                    {cyclePromptRange.get(key) && (
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-950/60 border border-indigo-800/50 text-indigo-300 flex-shrink-0">
+                        {cyclePromptRange.get(key)}
+                      </span>
+                    )}
                     <span className="text-xs text-zinc-500">{c.prompts_logged ?? 0} prompts</span>
                     <Badge className={badgeClass(STATUS_COLORS, String(c.status || '').toUpperCase())}>
                       {c.status}
@@ -496,12 +542,37 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
       {activeTab === 'tickets' && tickets.length > 0 && (
         <section>
           <SectionHeader icon={<Ticket className="w-3.5 h-3.5" />} title="Tickets" count={tickets.length} />
-          <div className="space-y-2">
-            {sortedTickets.map((t: any) => {
-              const key = String(t.ticket_id);
-              const isOpen = expandedTicket === key;
+          <div className="space-y-4">
+            {ticketGroups.map(group => {
+              const info = group.id ? promptInfoById.get(group.id) : undefined;
+              const promptLabel = group.id
+                ? info?.num != null
+                  ? `P${info.num}`
+                  : `P${group.id.slice(0, 8)}…`
+                : 'Unlinked';
+              const cycleLabel = group.list[0]?.cycle_number ?? info?.cycle ?? null;
               return (
-                <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
+                <div key={group.id || 'unlinked'} className="space-y-2">
+                  {/* P-049: group header — prompt badge (blue) + cycle badge
+                      (purple), so tickets from one prompt read as a set */}
+                  <div className="flex items-center gap-2 px-1">
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border bg-blue-950/70 border-blue-800/60 text-blue-300">
+                      {promptLabel}
+                    </span>
+                    {cycleLabel !== null && cycleLabel !== undefined && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-purple-950/70 border-purple-800/60 text-purple-300">
+                        Cycle {cycleLabel}
+                      </span>
+                    )}
+                    <span className="text-[10px] text-zinc-600">
+                      {group.list.length} {group.list.length === 1 ? 'ticket' : 'tickets'}
+                    </span>
+                  </div>
+                  {group.list.map((t: any) => {
+                    const key = String(t.ticket_id);
+                    const isOpen = expandedTicket === key;
+                    return (
+                      <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
                   <button
                     onClick={() => setExpandedTicket(isOpen ? null : key)}
                     className="w-full flex items-start gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/60 transition-colors"
@@ -564,6 +635,9 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                       </div>
                     </div>
                   )}
+                </div>
+              );
+            })}
                 </div>
               );
             })}

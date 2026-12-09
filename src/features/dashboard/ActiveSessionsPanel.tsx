@@ -63,7 +63,24 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   monitoredRef.current = monitoredSessions;
   const [clickedId, setClickedId] = useState<string | null>(null);
   const [activityScope, setActivityScope] = useState<'all' | 'selected'>('all');
-  const [activityCollapsed, setActivityCollapsed] = useState(false);
+  // P-049: collapsed state persists — a panel remount can't silently
+  // re-expand the feed ("doesn't stay collapsed").
+  const [activityCollapsed, setActivityCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('knez.activityFeed.collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleActivityFeed = () => {
+    const next = !activityCollapsed;
+    try {
+      localStorage.setItem('knez.activityFeed.collapsed', next ? '1' : '0');
+    } catch {
+      // storage unavailable — state still applies for this mount
+    }
+    setActivityCollapsed(next);
+  };
   // Refs mirror latest values so the 10s interval never reads stale closures
   const activityScopeRef = useRef(activityScope);
   activityScopeRef.current = activityScope;
@@ -530,23 +547,31 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
         )}
       </div>
 
-      {/* Bottom: Activity Feed - Fixed at bottom, collapsible */}
+      {/* Bottom: Activity Feed - Fixed at bottom, collapsible.
+          P-049 root cause of the dead arrow: the chevron lived inside the
+          stopPropagation cluster of the OUTER toggle button, so clicking it
+          never reached the handler. Header + chevron are now sibling
+          buttons, and the collapsed state persists to localStorage so any
+          panel remount can't silently re-expand the feed. */}
       <div className={`flex-shrink-0 border-t border-zinc-800 ${activityCollapsed ? '' : 'max-h-[45%] flex flex-col'}`}>
-        {/* Header - Always visible, clickable to toggle */}
-        <button
-          onClick={() => setActivityCollapsed(!activityCollapsed)}
-          className="flex items-center justify-between w-full px-2 py-1.5 hover:bg-zinc-900/30 transition-colors"
-        >
-          <h3 className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
-            <Bell className="w-3 h-3 text-purple-400" />
-            Activity
-            {monitoredSessions.size > 0 && (
-              <span className="px-1 py-0.5 bg-purple-900/30 text-purple-300 text-[8px] rounded-full">
-                {monitoredSessions.size} watched
-              </span>
-            )}
-          </h3>
-          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between w-full px-2 py-1.5 hover:bg-zinc-900/30 transition-colors">
+          <button
+            onClick={toggleActivityFeed}
+            aria-expanded={!activityCollapsed}
+            className="flex items-center gap-1.5 min-w-0 text-left"
+            title={activityCollapsed ? 'Expand activity feed' : 'Collapse activity feed'}
+          >
+            <h3 className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
+              <Bell className="w-3 h-3 text-purple-400" />
+              Activity
+              {monitoredSessions.size > 0 && (
+                <span className="px-1 py-0.5 bg-purple-900/30 text-purple-300 text-[8px] rounded-full">
+                  {monitoredSessions.size} watched
+                </span>
+              )}
+            </h3>
+          </button>
+          <div className="flex items-center gap-1">
             {!activityCollapsed && currentSessionId && (
               <div className="flex gap-0.5 bg-zinc-800 rounded p-0.5">
                 <button
@@ -577,12 +602,28 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
               </button>
             )}
             {activityCollapsed ? (
-              <ChevronDown className="w-3 h-3 text-zinc-400" />
+              <button
+                onClick={toggleActivityFeed}
+                className="p-1 rounded hover:bg-zinc-800 transition-colors"
+                title="Expand activity feed"
+                aria-label="Expand activity feed"
+                aria-expanded={false}
+              >
+                <ChevronDown className="w-3 h-3 text-zinc-400" />
+              </button>
             ) : (
-              <ChevronUp className="w-3 h-3 text-zinc-400" />
+              <button
+                onClick={toggleActivityFeed}
+                className="p-1 rounded hover:bg-zinc-800 transition-colors"
+                title="Collapse activity feed"
+                aria-label="Collapse activity feed"
+                aria-expanded={true}
+              >
+                <ChevronUp className="w-3 h-3 text-zinc-400" />
+              </button>
             )}
           </div>
-        </button>
+        </div>
 
         {/* Activity Content - Only when expanded */}
         {!activityCollapsed && (
