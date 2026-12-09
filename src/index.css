@@ -84,3 +84,27 @@ body {
 .z-popover { z-index: var(--z-popover); }
 .z-floating { z-index: var(--z-floating); }
 .z-floating-top { z-index: var(--z-floating-top); }
+
+/* P-038 Phase1: JetBrains Mono for every mono token (ids, numbers, badges) */
+.font-mono,
+code,
+kbd,
+pre {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* P-038 Phase2: semantic-zoom LOD — below 0.45x cards degrade to chips */
+.graph-lod .node-detail {
+  display: none !important;
+}
+.graph-lod .node-badge {
+  display: none !important;
+}
+.graph-lod .graph-card {
+  border-width: 2px !important;
+}
+.graph-lod .graph-card-title {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+}

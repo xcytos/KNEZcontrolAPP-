@@ -12,7 +12,7 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import type { ReactFlowInstance } from 'reactflow';
-import { X, Network, GitBranch, Share2, Layers } from 'lucide-react';
+import { X, Network, GitBranch, Share2, Layers, Hexagon } from 'lucide-react';
 import { Project, SessionListItem } from '../../../services/data/TaqwinDataService';
 import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
@@ -20,6 +20,17 @@ import { SessionNode } from './nodes/SessionNode';
 import { SessionDocumentsNode } from './nodes/SessionDocumentsNode';
 import { CheckpointNode } from './nodes/CheckpointNode';
 import { EventNode } from './nodes/EventNode';
+import { ObstacleAwareEdge } from './edges/ObstacleAwareEdge';
+import { resolveCollisionsAABB, evaluateGeometricAudit } from './layout/collisionSolver';
+import type { Rect } from './layout/collisionSolver';
+import {
+  ENGINE_META,
+  ENGINE_CYCLE,
+  evaluateAutoEngine,
+  layoutHexPack,
+  layoutRadialCluster,
+} from './layout/engines';
+import type { EngineId, AutoEngineResult } from './layout/engines';
 import { formatDateOnly } from '../../../utils/datetime';
 
 interface RelationshipGraphProps {
@@ -90,6 +101,19 @@ const nodeTypes = {
   event: EventNode,
 };
 
+// P-038 Phase 4: obstacle-aware router for EVERY edge (module scope = stable)
+const edgeTypes = { obstacle: ObstacleAwareEdge };
+
+// P-038 Phase 3d: engine glyph (module scope — stable across renders)
+const engineIcon = (id: EngineId) => {
+  const cls = 'w-3.5 h-3.5';
+  if (id === 'tree') return <GitBranch className={cls} />;
+  if (id === 'spider') return <Share2 className={cls} />;
+  if (id === 'hybrid') return <Network className={cls} />;
+  if (id === 'cluster') return <Layers className={cls} />;
+  return <Hexagon className={cls} />;
+};
+
 // True rendered node dimensions (must match nodes/*.tsx widths)
 // T-GAP-01: heights updated after T-TEXT-01 enlarged the typography — the old
 // 120/115 reservations left ~10px gaps under the new card sizes (the
@@ -105,8 +129,11 @@ const SESSIONS_PER_ROW = 3; // wrap sessions into rows of max 3
 const SESSION_ROW_GAP_V = 44; // vertical gap between wrapped session rows
 // Compact doc-list box (one per session, replaces individual doc nodes)
 const DOCLIST_W = 180;
-const DOCLIST_SIDE_GAP = 14; // horizontal gap between session and its side doc box
-const DOCLIST_BELOW_GAP = 18; // vertical gap session -> doc box placed below
+// P-038 acceptance: both gaps honor the ≥24px clearance contract (the old
+// 14/18 left every session↔doclist pair under the AABB pad, forcing solver
+// pushes on static geometry).
+const DOCLIST_SIDE_GAP = 24; // horizontal gap between session and its side doc box
+const DOCLIST_BELOW_GAP = 24; // vertical gap session -> doc box placed below
 const DOCLIST_HEADER_H = 30; // matches text-xs header row (T-TEXT-01)
 const DOCLIST_ROW_H = 28; // matches text-xs rows with py-1 (T-TEXT-01)
 const DOCLIST_MORE_H = 18;
@@ -165,22 +192,30 @@ const attachEdgeHandles = (edges: Edge[], nodes: Node[]): Edge[] => {
 };
 
 /**
- * P-031.2 / P-035: checkpoint blocks + their event children, layoutMode-aware.
- *  - 'tree'   → vertical org-chart chain under the viewed session, events in
- *                a 4-column grid beside each checkpoint (deterministic, no
- *                overlap: slot-height advances the chain).
- *  - 'spider' → ascending outward golden-angle spiral to the right of the base
- *                bbox (2.2), events on a count-scaled full-circle ring around
- *                the checkpoint they happened before (first cp with
- *                created_at >= event.ts, else the last cp).
+ * P-031.2 / P-035: checkpoint blocks + their event children, placement-aware.
+ *  - 'vertical'    → vertical org-chart chain under the viewed session, events
+ *                    in a 4-column grid beside each checkpoint (tree, portrait).
+ *  - 'spiral'      → ascending outward golden-angle spiral right of the base
+ *                    bbox (spider).
+ *  - 'lane-right'  → P-038 Phase 3d reference placeCheckpointsLane('right'):
+ *                    a straight telemetry lane right of the bbox, events in a
+ *                    2-column stack beside each checkpoint (hybrid engine +
+ *                    horizontal tree).
+ *  - 'lane-bottom' → reference placeCheckpointsLane('bottom'): a horizontal
+ *                    lane below the bbox, events stacked under each checkpoint
+ *                    (cluster / hex engines).
  * Chain edges (cp_i -> cp_{i+1}) + dashed event edges are returned with
  * handles already attached for the given node positions.
  */
-const buildCheckpointBlocks = (
+type CpPlacement = 'vertical' | 'spiral' | 'lane-right' | 'lane-bottom';
+
+// Exported for the Phase 3 bbox-scan acceptance test (tests 1..100 checkpoint
+// chains through the real builder + AABB solver).
+export const buildCheckpointBlocks = (
   checkpoints: any[],
   graphEvents: { id: string; timestamp: string; title: string }[],
   baseNodes: Node[],
-  layoutMode: 'tree' | 'spider',
+  placement: CpPlacement,
 ): { nodes: Node[]; edges: Edge[] } => {
   const cps = [...checkpoints].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
@@ -243,7 +278,7 @@ const buildCheckpointBlocks = (
   const evNodes: Node[] = [];
   const evEdges: Edge[] = [];
 
-  if (layoutMode === 'tree') {
+  if (placement === 'vertical') {
     // P-035.1 TREE: vertical org-chart — session on top, checkpoint chain as
     // a centered column beneath it, event children as a 4-column grid to the
     // RIGHT of each checkpoint (slot-height advances the chain so event-heavy
@@ -280,13 +315,14 @@ const buildCheckpointBlocks = (
           source: ev.id,
           target: groups[i].cpId,
           type: 'straight',
-          style: { stroke: '#a855f7', strokeDasharray: '5 4', strokeWidth: 1.5 },
+          // P-038 Phase 4 color table: c2e = #fb923c dash 2/4, no arrow
+          style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
         });
       });
 
       cursorY += Math.max(CP_H, stackH) + 48;
     });
-  } else {
+  } else if (placement === 'spiral') {
     // P-035.2 SPIDER: ascending outward golden-angle spiral (2.2) — each
     // checkpoint connects to its NEXT one along the spiral; the whole spiral
     // sits right of the base bbox and can never intrude into it (cx uses maxR).
@@ -326,10 +362,95 @@ const buildCheckpointBlocks = (
           source: ev.id,
           target: g.cpId,
           type: 'straight',
-          style: { stroke: '#a855f7', strokeDasharray: '5 4', strokeWidth: 1.5 },
+          // P-038 Phase 4 color table: c2e = #fb923c dash 2/4, no arrow
+          style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
         });
       });
     });
+  } else {
+    // P-038 Phase 3d — reference placeCheckpointsLane: a straight telemetry
+    // lane of checkpoints beside ('right') or below ('bottom') the base bbox.
+    // Coordinates above are CENTER-based; converted to top-left on push.
+    const GAP = 24;
+    const centers = baseNodes.map(n => {
+      const { w, h } = nodeSize(n);
+      return { cx: n.position.x + w / 2, cy: n.position.y + h / 2, w, h };
+    });
+    const minCx = centers.length ? Math.min(...centers.map(c => c.cx)) : 0;
+    const maxCx = centers.length ? Math.max(...centers.map(c => c.cx)) : 0;
+    const minCy = centers.length ? Math.min(...centers.map(c => c.cy)) : 0;
+    const maxCy = centers.length ? Math.max(...centers.map(c => c.cy)) : 0;
+    const maxBottom = centers.length
+      ? Math.max(...centers.map(c => c.cy + c.h / 2))
+      : 0;
+
+    if (placement === 'lane-right') {
+      // Pitch must clear the EVENT STACK (±rowPitch/2 ± EV_H/2 = 160px tall),
+      // not just the checkpoint card — otherwise consecutive groups collide.
+      const rowPitch = EV_H + GAP + 8;
+      const groupH = rowPitch + EV_H;
+      const pitchY = Math.max(CP_H + GAP + 24, groupH + GAP);
+      const totalH = (cps.length - 1) * pitchY;
+      const centerX = maxCx + 240;
+      const centerY0 = (minCy + maxCy) / 2 - totalH / 2;
+      cps.forEach((cp, i) => {
+        const ccy = centerY0 + i * pitchY;
+        const cpX = centerX - CP_W / 2;
+        const cpY = ccy - CP_H / 2;
+        cpNodes.push(makeCpNode(cp, i, cpX, cpY));
+
+        // Events: 2-column stack right of the checkpoint (row pitch keeps
+        // ≥24px between the stacked pair — the reference's ±36 left an 8px
+        // seam the solver had to repair).
+        groups[i].events.forEach((ev, k) => {
+          const col = Math.floor(k / 2);
+          const row = k % 2;
+          const ex = cpX + CP_W + 72 + col * (EV_W + GAP);
+          const ey = ccy + (row === 0 ? -rowPitch / 2 : rowPitch / 2) - EV_H / 2;
+          evNodes.push({
+            id: ev.id,
+            type: 'event',
+            position: { x: ex, y: ey },
+            data: { title: ev.title, timestamp: ev.timestamp },
+          } as Node);
+          evEdges.push({
+            id: `edge-${ev.id}-${groups[i].cpId}`,
+            source: ev.id,
+            target: groups[i].cpId,
+            type: 'straight',
+            style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
+          });
+        });
+      });
+    } else {
+      // lane-bottom: horizontal lane under the bbox, events stacked below
+      const pitchX = CP_W + GAP + 36;
+      const totalW = (cps.length - 1) * pitchX;
+      const laneTop = maxBottom + 220;
+      const centerX0 = (minCx + maxCx) / 2 - totalW / 2;
+      cps.forEach((cp, i) => {
+        const cpX = centerX0 + i * pitchX - CP_W / 2;
+        cpNodes.push(makeCpNode(cp, i, cpX, laneTop));
+
+        groups[i].events.forEach((ev, k) => {
+          const ex = cpX + (CP_W - EV_W) / 2;
+          const ey = laneTop + CP_H + 52 + k * (EV_H + GAP);
+          evNodes.push({
+            id: ev.id,
+            type: 'event',
+            position: { x: ex, y: ey },
+            data: { title: ev.title, timestamp: ev.timestamp },
+          } as Node);
+          evEdges.push({
+            id: `edge-${ev.id}-${groups[i].cpId}`,
+            source: ev.id,
+            target: groups[i].cpId,
+            type: 'straight',
+            style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
+          });
+        });
+      });
+    }
   }
 
   // Chain: each checkpoint connects to its next checkpoint
@@ -338,7 +459,9 @@ const buildCheckpointBlocks = (
     source: `cp-${cps[i].checkpoint_id}`,
     target: `cp-${cps[i + 1].checkpoint_id}`,
     type: 'straight',
-    style: { stroke: '#f59e0b', strokeWidth: 2 },
+    // P-038 Phase 4 color table: c2c = #f59e0b + arrow, 2.1px
+    style: { stroke: '#f59e0b', strokeWidth: 2.1 },
+    markerEnd: { type: MarkerType.ArrowClosed, color: '#f59e0b', width: 16, height: 16 },
   }));
 
   // P-033.3: the viewed session anchors into its checkpoint chain
@@ -349,7 +472,8 @@ const buildCheckpointBlocks = (
       source: n.id,
       target: `cp-${cps[0].checkpoint_id}`,
       type: 'straight',
-      style: { stroke: '#f59e0b', strokeWidth: 2 },
+      style: { stroke: '#f59e0b', strokeWidth: 2.1 },
+      markerEnd: { type: MarkerType.ArrowClosed, color: '#f59e0b', width: 16, height: 16 },
     }));
 
   const nodes = [...baseNodes, ...cpNodes, ...evNodes];
@@ -386,8 +510,24 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [showDocuments, setShowDocuments] = useState(false); // Hide documents by default for cleaner view
   const [orphanFilter, setOrphanFilter] = useState<'none' | 'sessions' | 'documents'>('none');
   const [searchQuery, setSearchQuery] = useState('');
-  // T-LAY-01: 'tree' = current org-chart pattern; 'spider' = radial web layout
-  const [layoutMode, setLayoutMode] = useState<'tree' | 'spider'>('tree');
+  // T-LAY-01 / P-038 Phase 3d: layout engine — org-chart tree, radial spider,
+  // tree+telemetry-lane hybrid, orbital clusters, or honeycomb pack.
+  const [layoutMode, setLayoutMode] = useState<EngineId>('tree');
+  // P-038 Phase 3d: auto-engine — score engines for viewport + data and follow
+  // the winner; any manual engine pick drops back to override.
+  const [autoEngine, setAutoEngine] = useState(false);
+  const [scoreboardOn, setScoreboardOn] = useState(false);
+  // P-038 Phase 3c: tree orientation — auto flips to horizontal at AR ≥ 1.65
+  const [treeOrient, setTreeOrient] = useState<'auto' | 'h' | 'v'>('auto');
+  // P-038 Phase 6: viewport size (canvas AR feeds the auto-engine scorer)
+  const [vpSize, setVpSize] = useState({ w: 1280, h: 720, ar: 1280 / 720 });
+  // P-038 Phase 6: dev viewport presets — frame the canvas to a target aspect
+  const [vpPreset, setVpPreset] = useState<
+    'fluid' | 'ultrawide' | 'desktop' | 'square' | 'tablet' | 'mobile'
+  >('fluid');
+  const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
+  // P-038 Phase 2: semantic-zoom LOD — below 0.45x cards degrade to chips
+  const [lodLow, setLodLow] = useState(false);
   // Internal doc selection — works even when hosts don't wire onNavigateToDocument
   const [selectedDoc, setSelectedDoc] = useState<{
     doc: Document;
@@ -399,6 +539,10 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // depends ONLY on data (+ document visibility), never on inline closures.
   const navRef = useRef({ onNavigateToProject, onNavigateToSession, onNavigateToDocument });
   navRef.current = { onNavigateToProject, onNavigateToSession, onNavigateToDocument };
+
+  // P-038 Phase 3c: horizontal tree when the canvas is wide (AR ≥ 1.65 —
+  // reference layoutTreeMode isHorizontal) or the user forces it.
+  const treeH = treeOrient === 'h' || (treeOrient === 'auto' && vpSize.ar >= 1.65);
 
   // Transform data into graph nodes and edges
   const { nodes: initialNodes, edges: initialEdges, stats, orphanSessionIds, orphanDocumentIds } = useMemo(() => {
@@ -589,13 +733,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               target: `session-${sessionId}`,
               type: 'step',
               animated: false,
-              style: { stroke: '#2563eb', strokeWidth: 2.5 },
-              markerEnd: {
-                type: MarkerType.ArrowClosed,
-                color: '#2563eb',
-                width: 20,
-                height: 20,
-              },
+              // P-038 Phase 4 (reference p2s): indigo-400, 1.5px, no arrow
+              style: { stroke: '#818cf8', strokeWidth: 1.5 },
             });
 
             rowBottomY = Math.max(rowBottomY, rowTopY + SESSION_H);
@@ -636,13 +775,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                 target: `doclist-${sessionId}`,
                 type: 'step',
                 animated: false,
-                style: { stroke: '#db2777', strokeWidth: 1.75 },
-                markerEnd: {
-                  type: MarkerType.ArrowClosed,
-                  color: '#db2777',
-                  width: 16,
-                  height: 16,
-                },
+                // P-038 Phase 4 (reference p2d): emerald dashed, no arrow
+                style: { stroke: '#10b981', strokeWidth: 1.5, strokeDasharray: '4 4' },
               });
               rowBottomY = Math.max(
                 rowBottomY,
@@ -669,17 +803,19 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             target: `project-${child.project_id}`,
             type: 'step',
             animated: false,
-            style: { stroke: '#9333ea', strokeWidth: 3, strokeDasharray: '8,4' },
+            // P-038 Phase 4 (reference p2p): purple dashed 7/5 + arrow
+            style: { stroke: '#a855f7', strokeWidth: 2.1, strokeDasharray: '7,5' },
             markerEnd: {
               type: MarkerType.ArrowClosed,
-              color: '#9333ea',
+              color: '#a855f7',
               width: 25,
               height: 25,
             },
           });
 
           layoutNode(child, childCursorX, childStartY);
-          childCursorX += calculateSubtreeWidth(child) + SIBLING_GAP;
+          // P-038 Phase 3c: reference childX += 460 minimum column pitch
+          childCursorX += Math.max(460, calculateSubtreeWidth(child) + SIBLING_GAP);
         });
       }
 
@@ -688,22 +824,191 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       return deepestY;
     };
 
-    // Layout root projects horizontally at the top
-    let currentX = 40;
-    rootProjects.forEach(rootProject => {
-      layoutNode(rootProject, currentX, 40);
-      currentX += calculateSubtreeWidth(rootProject) + SIBLING_GAP * 2;
-    });
+    // P-038 Phase 3c — HORIZONTAL org-chart (reference layoutTreeMode
+    // isHorizontal): project card on the left; sessions in columns of ≤3
+    // rows to its right (band top clamped to the card so subtree extents
+    // stay honest); child-project subtrees stack BELOW the own block in the
+    // same column-x, advancing by max(360, childH + SIBLING_GAP) — the
+    // reference's childY += 360 pitch with dynamic growth for deeper blocks.
+    // Returns the subtree's {w, h} extent measured from (x, y).
+    const layoutNodeH = (
+      project: Project,
+      x: number,
+      y: number,
+    ): { w: number; h: number } => {
+      const projectId = project.project_id;
+      const projectSessions = getProjectSessions(projectId);
+      const projectDocCount = projectSessions.reduce(
+        (sum, s) => sum + (docsBySession.get(s.session_id || s.id) || []).length,
+        0,
+      );
+
+      nodes.push({
+        id: `project-${projectId}`,
+        type: 'project',
+        position: { x, y },
+        data: {
+          project,
+          sessionCount: projectStats?.[projectId]?.sessions ?? projectSessions.length,
+          documentCount: projectStats?.[projectId]?.documents ?? projectDocCount,
+          childCount: (project.children || []).length,
+          onNavigate: () => navRef.current.onNavigateToProject?.(projectId),
+        },
+      });
+
+      const projectCY = y + PROJECT_H / 2;
+      const VERT_ROWS = 3;
+      const anyDocs =
+        showDocuments &&
+        projectSessions.some(
+          s => (docsBySession.get(s.session_id || s.id) || []).length > 0,
+        );
+      const colW = SESSION_W + (anyDocs ? DOCLIST_SIDE_GAP + DOCLIST_W : 0);
+
+      let blockRight = x + PROJECT_W;
+      let blockBottom = y + PROJECT_H;
+
+      if (projectSessions.length > 0) {
+        const bandRows = Math.min(VERT_ROWS, projectSessions.length);
+        const bandH = bandRows * SESSION_H + (bandRows - 1) * SESSION_ROW_GAP;
+        // Center the band on the project, but never above the card top —
+        // sibling stacking below depends on h measuring from y.
+        const bandTop = Math.max(y, projectCY - bandH / 2);
+
+        projectSessions.forEach((session, i) => {
+          const col = Math.floor(i / VERT_ROWS);
+          const row = i % VERT_ROWS;
+          const sessionId = session.session_id || session.id;
+          const sessionDocs = showDocuments ? docsBySession.get(sessionId) || [] : [];
+          const sx = x + PROJECT_W + LEVEL_GAP + col * (colW + SESSION_ROW_GAP);
+          const sy = bandTop + row * (SESSION_H + SESSION_ROW_GAP);
+
+          nodes.push({
+            id: `session-${sessionId}`,
+            type: 'session',
+            position: { x: sx, y: sy },
+            data: {
+              session,
+              documentCount:
+                (docsBySession.get(sessionId) || []).length || session.document_count || 0,
+              onNavigate: () =>
+                navRef.current.onNavigateToSession?.(sessionId, projectId),
+            },
+          });
+          edges.push({
+            id: `edge-project-${projectId}-session-${sessionId}`,
+            source: `project-${projectId}`,
+            target: `session-${sessionId}`,
+            type: 'step',
+            animated: false,
+            // P-038 Phase 4 (reference p2s): indigo-400, 1.5px, no arrow
+            style: { stroke: '#818cf8', strokeWidth: 1.5 },
+          });
+
+          blockRight = Math.max(blockRight, sx + colW);
+          blockBottom = Math.max(blockBottom, sy + SESSION_H);
+
+          if (showDocuments && sessionDocs.length > 0) {
+            const listH = estimateDocListHeight(sessionDocs.length);
+            const dx = sx + SESSION_W + DOCLIST_SIDE_GAP;
+            const dy = sy + Math.max(0, (SESSION_H - listH) / 2);
+            nodes.push({
+              id: `doclist-${sessionId}`,
+              type: 'doclist',
+              position: { x: dx, y: dy },
+              data: {
+                documents: sessionDocs,
+                matched: false,
+                onOpenDocument: (docId: string) => {
+                  const doc = sessionDocs.find(d => d.document_id === docId);
+                  if (doc) {
+                    setSelectedDoc({ doc, sessionId, projectId });
+                    navRef.current.onNavigateToDocument?.(docId);
+                  }
+                },
+              },
+            });
+            edges.push({
+              id: `edge-session-${sessionId}-doclist`,
+              source: `session-${sessionId}`,
+              target: `doclist-${sessionId}`,
+              type: 'step',
+              animated: false,
+              // P-038 Phase 4 (reference p2d): emerald dashed, no arrow
+              style: { stroke: '#10b981', strokeWidth: 1.5, strokeDasharray: '4 4' },
+            });
+            blockRight = Math.max(blockRight, dx + DOCLIST_W);
+            blockBottom = Math.max(blockBottom, dy + listH);
+          }
+        });
+      }
+
+      // Child-project subtrees below the own block, in the session column-x
+      const children = project.children || [];
+      let childrenBottom = blockBottom;
+      let maxChildW = 0;
+      if (children.length > 0) {
+        const childX = x + PROJECT_W + LEVEL_GAP;
+        let cursorY = blockBottom + LEVEL_GAP;
+        children.forEach((child, ci) => {
+          edges.push({
+            id: `edge-parent-${projectId}-child-${child.project_id}`,
+            source: `project-${projectId}`,
+            target: `project-${child.project_id}`,
+            type: 'step',
+            animated: false,
+            // P-038 Phase 4 (reference p2p): purple dashed 7/5 + arrow
+            style: { stroke: '#a855f7', strokeWidth: 2.1, strokeDasharray: '7,5' },
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              color: '#a855f7',
+              width: 25,
+              height: 25,
+            },
+          });
+          const sub = layoutNodeH(child, childX, cursorY);
+          maxChildW = Math.max(maxChildW, sub.w);
+          cursorY +=
+            ci < children.length - 1 ? Math.max(360, sub.h + SIBLING_GAP) : sub.h;
+        });
+        childrenBottom = cursorY;
+      }
+
+      const subtreeRight = Math.max(
+        blockRight,
+        children.length > 0 ? x + PROJECT_W + LEVEL_GAP + maxChildW : 0,
+      );
+      return { w: subtreeRight - x, h: childrenBottom - y };
+    };
+
+    // Layout root projects — horizontally stacked (vertical tree) or stacked
+    // vertically at the left (horizontal tree; reference root pitch 620).
+    if (treeH) {
+      let currentY = 40;
+      rootProjects.forEach(rootProject => {
+        const sub = layoutNodeH(rootProject, 40, currentY);
+        currentY += Math.max(620, sub.h + SIBLING_GAP);
+      });
+    } else {
+      let currentX = 40;
+      rootProjects.forEach(rootProject => {
+        layoutNode(rootProject, currentX, 40);
+        currentX += calculateSubtreeWidth(rootProject) + SIBLING_GAP * 2;
+      });
+    }
 
     return { nodes, edges, stats, orphanSessionIds, orphanDocumentIds };
     // NOTE: navigation callbacks intentionally excluded — read through navRef
-  }, [projects, allSessions, allDocuments, showDocuments, projectStats, viewerSessionId]);
+  }, [projects, allSessions, allDocuments, showDocuments, projectStats, viewerSessionId, treeH]);
 
   // T-LAY-01: Spider (radial) layout — zero-dependency re-position pass over
   // the tree structure (BFS depth → concentric rings, recursive angular
   // sectors per subtree — the ELK-radial / custom-radial pattern from the
   // layout research: Dagre/D3/ELK all considered, none needed as a dep).
   const displayNodes = useMemo(() => {
+    // P-038 Phase 3d: pure re-position engines over the same node set
+    if (layoutMode === 'cluster') return layoutRadialCluster(initialNodes, initialEdges, nodeSize);
+    if (layoutMode === 'hex') return layoutHexPack(initialNodes, nodeSize);
     if (layoutMode !== 'spider') return initialNodes;
 
     const outgoing = new Map<string, string[]>();
@@ -746,33 +1051,55 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
       const n = sessionKids.length;
       if (n > 0) {
-        // T-PHYLLO: layered phyllotaxis (golden-angle) session fan.
-        //  • LAYER0 is the SHORT first layer — compact, clears the parent.
-        //  • capacity = how many blocks FIT on layer0 with minimal gaps,
-        //    calculated from the sector geometry (full-circle fan at LAYER0
-        //    ≈180 → exactly 5; shared half-sector → fewer — testcase3).
-        //  • overflow sessions move to the next layer ABOVE
-        //    (LAYER0 + layer*80) — testcase2: 10 sessions, capacity 5 →
-        //    5 stay short, the next 5 sit above them.
-        //  • angles use ≈137.5° golden-angle increments (Vogel spiral), so
-        //    each block lands BETWEEN the previous layer's instead of
-        //    radially aligned (the required pattern).
-        const ARC_GAP = 24; // minimal arc budget per block at layer0
-        const LAYER0 = Math.max(parentRadius + 90, baseRadius * 0.6);
-        const capacity = Math.max(
-          2,
-          Math.min(12, Math.floor((sessionSector * LAYER0) / (SESSION_W + ARC_GAP))),
-        );
-        const LAYER_GAP = 80; // minimal radial step between layers
-        const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ≈ 137.5°
+        // P-038 Phase 3b — chord-capacity ring packing (reference spider-v2):
+        //  • LAYER0 = parentRadius + 280 clears the parent card (139 + 90 + 24
+        //    = 253 → 280) so sessions never bite into the project block;
+        //  • LAYER_GAP = 160 ≥ SESSION_H(135) + 25 — adjacent rings can't
+        //    collide vertically;
+        //  • capacity per ring = how many blocks fit on that ring's arc with
+        //    min chord SESSION_W + ARC_GAP:  θ = 2·asin(minChord / 2r),
+        //    cap = floor(sector / θ) clamped 2..12;
+        //  • single layer (n ≤ cap0): sessions spread evenly across the sector;
+        //  • multi-layer: slot-aligned per ring with an ODD-RING half-step
+        //    interleave so each block lands BETWEEN the previous ring's slots
+        //    (keeps the "between the previous layer" intent with guaranteed
+        //    gaps — the golden-angle step's uneven gaps were the P-035 defect).
+        const ARC_GAP = 24;
+        const MIN_CHORD = SESSION_W + ARC_GAP; // 204px
+        const LAYER0 = parentRadius + 280;
+        const LAYER_GAP = 160;
+        const capAt = (r: number): number => {
+          const theta = 2 * Math.asin(Math.min(1, MIN_CHORD / (2 * r)));
+          return Math.max(2, Math.min(12, Math.floor(sessionSector / theta)));
+        };
+        const cap0 = capAt(LAYER0);
         const childSector = sessionSector / n;
-        sessionKids.forEach((sid, i) => {
-          const layer = Math.floor(i / capacity);
-          const angle = sectorStart + ((i * GOLDEN) % sessionSector);
-          const radius = LAYER0 + layer * LAYER_GAP;
-          pos.set(sid, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
-          placeChildren(sid, angle - childSector / 2, childSector, depth + 1, radius);
-        });
+
+        if (n <= cap0) {
+          // Single ring — even spread across the whole sector
+          const step = sessionSector / n;
+          sessionKids.forEach((sid, i) => {
+            const angle = sectorStart + (i + 0.5) * step;
+            pos.set(sid, { x: Math.cos(angle) * LAYER0, y: Math.sin(angle) * LAYER0 });
+            placeChildren(sid, angle - childSector / 2, childSector, depth + 1, LAYER0);
+          });
+        } else {
+          // Multi-ring — slot-aligned, odd rings offset by half a slot
+          let idx = 0;
+          for (let layer = 0; idx < n; layer++) {
+            const radius = LAYER0 + layer * LAYER_GAP;
+            const cap = capAt(radius);
+            const count = Math.min(cap, n - idx);
+            const step = sessionSector / cap;
+            const oddOffset = layer % 2 === 1 ? step / 2 : 0;
+            for (let j = 0; j < count; j++, idx++) {
+              const sid = sessionKids[idx];
+              const angle = sectorStart + oddOffset + (j + 0.5) * step;
+              pos.set(sid, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
+              placeChildren(sid, angle - childSector / 2, childSector, depth + 1, radius);
+            }
+          }
+        }
       }
 
       otherKids.forEach((cid, i) => {
@@ -816,27 +1143,120 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // is above). Runs on the FINAL displayNodes positions, so it holds for both
   // tree and spider layouts.
   const displayEdges = useMemo(() => {
-    const base =
-      layoutMode === 'spider'
-        ? initialEdges.map(e => ({ ...e, type: 'straight' as const }))
-        : initialEdges;
+    const radial = layoutMode === 'spider' || layoutMode === 'cluster' || layoutMode === 'hex';
+    const base = radial
+      ? initialEdges.map(e => ({ ...e, type: 'straight' as const }))
+      : initialEdges;
     return attachEdgeHandles(base, displayNodes);
   }, [layoutMode, initialEdges, displayNodes]);
 
   // P-031.2: append the checkpoint spiral + event blocks AFTER the layout pass
-  // (tree bbox for tree mode, radial bbox for spider mode) and attach handles
-  // against the final positions. Without checkpoints this is a pass-through.
+  // (tree bbox for tree mode, radial bbox for spider mode), then run the P-038
+  // Phase 3a AABB solver — guarantees ≥24px clearance in BOTH modes.
   const { nodes: finalNodes, edges: checkpointEdges } = useMemo(() => {
     if (!checkpoints || checkpoints.length === 0) {
-      return { nodes: displayNodes, edges: [] as Edge[] };
+      return { nodes: resolveCollisionsAABB(displayNodes, nodeSize, 24, 80), edges: [] as Edge[] };
     }
-    return buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, layoutMode);
-  }, [displayNodes, checkpoints, graphEvents, layoutMode]);
+    // P-038 Phase 3d: engine → checkpoint placement mapping
+    const placement: CpPlacement =
+      layoutMode === 'tree'
+        ? treeH
+          ? 'lane-right'
+          : 'vertical'
+        : layoutMode === 'spider'
+        ? 'spiral'
+        : layoutMode === 'hybrid'
+        ? 'lane-right'
+        : 'lane-bottom'; // cluster / hex
+    const built = buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, placement);
+    return { nodes: resolveCollisionsAABB(built.nodes, nodeSize, 24, 80), edges: built.edges };
+  }, [displayNodes, checkpoints, graphEvents, layoutMode, treeH]);
 
-  const finalEdges = useMemo(
-    () => (checkpointEdges.length > 0 ? [...displayEdges, ...checkpointEdges] : displayEdges),
-    [displayEdges, checkpointEdges],
+  // P-038 Phase 4: every edge routes through the obstacle-aware custom type;
+  // obstacle rects (post-solver, top-left) ride along on edge data — the same
+  // array reference on every edge keeps memo cost flat.
+  const finalEdges = useMemo(() => {
+    const base = checkpointEdges.length > 0 ? [...displayEdges, ...checkpointEdges] : displayEdges;
+    const obstacles: Rect[] = finalNodes.map(n => {
+      const { w, h } = nodeSize(n);
+      return { id: n.id, x: n.position.x, y: n.position.y, w, h };
+    });
+    return base.map(e => ({
+      ...e,
+      type: 'obstacle',
+      data: { ...(e.data || {}), obstacles },
+    }));
+  }, [displayEdges, checkpointEdges, finalNodes]);
+
+  // P-038 Phase 5: live geometric audit (toggle via the controls bar)
+  const [auditOn, setAuditOn] = useState(false);
+  const audit = useMemo(
+    () => (auditOn ? evaluateGeometricAudit(finalNodes, nodeSize, finalEdges.length) : null),
+    [auditOn, finalNodes, finalEdges],
   );
+
+  // P-038 Phase 3d: auto-engine — data-shape stats from the base layout
+  const engineStats = useMemo(() => {
+    const hasParent = new Set<string>();
+    const outgoing = new Map<string, string[]>();
+    for (const e of initialEdges) {
+      hasParent.add(e.target);
+      if (!outgoing.has(e.source)) outgoing.set(e.source, []);
+      outgoing.get(e.source)!.push(e.target);
+    }
+    let projCount = 0;
+    let sessCount = 0;
+    for (const n of initialNodes) {
+      if (n.type === 'project') projCount++;
+      else if (n.type === 'session') sessCount++;
+    }
+    const roots = initialNodes.filter(n => !hasParent.has(n.id)).map(n => n.id);
+    const depth = new Map<string, number>();
+    const queue: string[] = [];
+    roots.forEach(id => {
+      depth.set(id, 0);
+      queue.push(id);
+    });
+    let maxDepth = 0;
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      const d = depth.get(id)!;
+      maxDepth = Math.max(maxDepth, d);
+      for (const kid of outgoing.get(id) || []) {
+        if (!depth.has(kid)) {
+          depth.set(kid, d + 1);
+          queue.push(kid);
+        }
+      }
+    }
+    return {
+      projCount,
+      rootProjCount: roots.filter(id => id.startsWith('project-')).length,
+      sessCount,
+      cpCount: checkpoints?.length ?? 0,
+      evCount: graphEvents?.length ?? 0,
+      maxDepth,
+    };
+  }, [initialNodes, initialEdges, checkpoints, graphEvents]);
+
+  const autoResult: AutoEngineResult = useMemo(
+    () =>
+      evaluateAutoEngine({
+        ar: vpSize.ar,
+        w: vpSize.w,
+        h: vpSize.h,
+        ...engineStats,
+      }),
+    [vpSize, engineStats],
+  );
+
+  // Follow the scorer while AUTO is on; a manual engine pick flips AUTO off
+  // in the click handler, so this never fights the user.
+  useEffect(() => {
+    if (autoEngine && autoResult.winner !== layoutMode) {
+      setLayoutMode(autoResult.winner);
+    }
+  }, [autoEngine, autoResult.winner, layoutMode]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -864,7 +1284,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // cp count joins the signal so adding/removing checkpoint blocks re-frames;
   // when checkpoints are present the ref starts null so the FIRST run fires
   // (mount fitView otherwise only sees the pre-sync nodes and misses the spiral).
-  const layoutSignal = `${focusKey ?? ''}|${layoutMode}|cp${checkpoints?.length ?? 0}`;
+  const layoutSignal = `${focusKey ?? ''}|${layoutMode}|${treeH ? 'h' : 'v'}|cp${checkpoints?.length ?? 0}`;
   const prevFocusKeyRef = useRef<string | null>(
     checkpoints && checkpoints.length > 0 ? null : layoutSignal,
   );
@@ -874,7 +1294,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const timer = window.setTimeout(() => {
       const instance = rfInstanceRef.current;
       if (!instance) return;
-      const base = { duration: 400, padding: 0.15, minZoom: 0.55 };
+      // P-038 Phase 2: fit clamp [0.1, 1.1] (reference) — LOD covers legibility
+      const base = { duration: 400, padding: 0.15, minZoom: 0.1, maxZoom: 1.1 };
       const fitIds = fitIdsRef.current;
       if (fitIds && fitIds.length > 0) {
         const idSet = new Set(fitIds);
@@ -900,7 +1321,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const fitNow = () => {
       const instance = rfInstanceRef.current;
       if (!instance) return;
-      const base = { duration: 0, padding: 0.15, minZoom: 0.55 };
+      const base = { duration: 0, padding: 0.15, minZoom: 0.1, maxZoom: 1.1 };
       const fitIds = fitIdsRef.current;
       if (fitIds && fitIds.length > 0) {
         const idSet = new Set(fitIds);
@@ -912,20 +1333,79 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       }
       instance.fitView(base);
     };
+    let lastW = el.clientWidth;
+    let lastH = el.clientHeight;
+    let resizeTimer = 0;
+    // P-038 Phase 6: seed the viewport size the auto-engine scores against
+    if (lastW > 0 && lastH > 0) {
+      setVpSize({ w: lastW, h: lastH, ar: lastW / lastH });
+    }
     const ro = new ResizeObserver(() => {
       const visible = el.clientWidth > 0 && el.clientHeight > 0;
       if (visible && wasHiddenRef.current) {
         wasHiddenRef.current = false;
         // Defer one frame so ReactFlow re-measures the freshly-shown container.
         window.setTimeout(fitNow, 50);
+        lastW = el.clientWidth;
+        lastH = el.clientHeight;
+        setVpSize({ w: lastW, h: lastH, ar: lastW / lastH });
       } else if (!visible) {
         wasHiddenRef.current = true;
+      } else if (el.clientWidth !== lastW || el.clientHeight !== lastH) {
+        // P-038 Phase 2: auto-fit on resize — 250ms settle so split-pane
+        // drags refit once when the drag ends (reference uses 45ms for its
+        // discrete presets; continuous drags need a longer debounce).
+        lastW = el.clientWidth;
+        lastH = el.clientHeight;
+        setVpSize({ w: lastW, h: lastH, ar: lastW / lastH });
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(fitNow, 250);
       }
     });
     ro.observe(el);
     if (el.clientWidth === 0 || el.clientHeight === 0) wasHiddenRef.current = true;
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(resizeTimer);
+    };
   }, []);
+
+  // P-038 Phase 6: dev viewport presets — size the aspect frame inside the
+  // stage (fluid = no frame). The canvas RO above sees the frame resize and
+  // runs the standard debounced auto-fit + vpSize rescore.
+  const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const RATIOS: Record<string, number> = {
+      ultrawide: 21 / 9,
+      desktop: 16 / 9,
+      square: 1,
+      tablet: 3 / 4,
+      mobile: 9 / 16,
+    };
+    const apply = () => {
+      if (vpPreset === 'fluid') {
+        setFrame(null);
+        return;
+      }
+      const pad = 32; // stage p-4 when framed
+      const maxW = Math.max(320, el.clientWidth - pad);
+      const maxH = Math.max(320, el.clientHeight - pad);
+      const ar = RATIOS[vpPreset] || 16 / 9;
+      let fw = maxW;
+      let fh = fw / ar;
+      if (fh > maxH) {
+        fh = maxH;
+        fw = fh * ar;
+      }
+      setFrame({ w: Math.round(fw), h: Math.round(fh) });
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [vpPreset]);
 
   // P-034: the controls content is shared — rendered inside the internal
   // controls bar by default hosts, or published to the top FullViewer
@@ -992,28 +1472,98 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             Sessions: {sessionMode === 'multi' ? 'All' : 'One'}
           </button>
         )}
-        {/* T-LAY-02: layout pattern toggle — Tree (org-chart) ↔ Spider (radial) */}
+        {/* P-038 Phase 3d: engine selector — cycles Tree → Spider → Hybrid →
+            Cluster → Hex (manual pick drops AUTO) */}
         <button
-          onClick={() => setLayoutMode(m => (m === 'tree' ? 'spider' : 'tree'))}
+          onClick={() => {
+            setAutoEngine(false);
+            setLayoutMode(m => ENGINE_CYCLE[(ENGINE_CYCLE.indexOf(m) + 1) % ENGINE_CYCLE.length]);
+          }}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
-            layoutMode === 'spider'
+            layoutMode === 'tree'
+              ? 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+              : 'border-purple-500 bg-purple-600/20 text-purple-200'
+          }`}
+          title={`Layout engine: ${ENGINE_META[layoutMode].hint} — click to cycle`}
+        >
+          {engineIcon(layoutMode)}
+          {ENGINE_META[layoutMode].name}
+        </button>
+        {/* P-038 Phase 3c: tree orientation — auto flips horizontal at ≥1.65:1 */}
+        {layoutMode === 'tree' && (
+          <button
+            onClick={() =>
+              setTreeOrient(o => (o === 'auto' ? 'h' : o === 'h' ? 'v' : 'auto'))
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+              treeOrient !== 'auto'
+                ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
+                : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+            }`}
+            title="Tree orientation: Auto = horizontal when the canvas aspect ≥ 1.65:1"
+            aria-pressed={treeOrient !== 'auto'}
+          >
+            {treeOrient === 'auto' ? 'Auto' : treeOrient === 'h' ? 'H-Tree' : 'V-Tree'}
+          </button>
+        )}
+        {/* P-038 Phase 3d: auto engine — follow the scorer */}
+        <button
+          onClick={() => setAutoEngine(v => !v)}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+            autoEngine
               ? 'border-purple-500 bg-purple-600/20 text-purple-200'
               : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
           }`}
-          title={
-            layoutMode === 'spider'
-              ? 'Switch to tree (org-chart) layout'
-              : 'Switch to spider (radial) layout'
-          }
-          aria-pressed={layoutMode === 'spider'}
+          title={`Auto engine — pick the best layout for this viewport + data (${autoResult.reason})`}
+          aria-pressed={autoEngine}
         >
-          {layoutMode === 'spider' ? (
-            <Share2 className="w-3.5 h-3.5" />
-          ) : (
-            <GitBranch className="w-3.5 h-3.5" />
-          )}
-          {layoutMode === 'spider' ? 'Spider' : 'Tree'}
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${autoEngine ? 'bg-purple-400' : 'bg-zinc-500'}`}
+          />
+          Auto
         </button>
+        {/* P-038 Phase 3d: scoreboard visibility */}
+        <button
+          onClick={() => setScoreboardOn(v => !v)}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+            scoreboardOn || autoEngine
+              ? 'border-purple-500 bg-purple-600/20 text-purple-200'
+              : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+          }`}
+          title="Toggle the engine scoreboard"
+          aria-pressed={scoreboardOn || autoEngine}
+        >
+          Scores
+        </button>
+        {/* P-038 Phase 5: geometric audit toggle */}
+        <button
+          onClick={() => setAuditOn(v => !v)}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border transition-colors ${
+            auditOn
+              ? 'border-emerald-500 bg-emerald-600/20 text-emerald-200'
+              : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500'
+          }`}
+          title="Toggle geometric overlap audit HUD"
+          aria-pressed={auditOn}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${auditOn && audit && audit.overlaps > 0 ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+          Audit
+        </button>
+        {/* P-038 Phase 6: dev viewport aspect presets — frame the canvas */}
+        <select
+          value={vpPreset}
+          onChange={e => setVpPreset(e.target.value as typeof vpPreset)}
+          className="px-2 py-1.5 text-xs rounded border border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500 focus:outline-none focus:border-purple-500"
+          title="Viewport aspect preset (dev tool) — frames the canvas to a target ratio"
+          aria-label="Viewport aspect preset"
+        >
+          <option value="fluid">Fluid</option>
+          <option value="ultrawide">21:9</option>
+          <option value="desktop">16:9</option>
+          <option value="square">1:1</option>
+          <option value="tablet">3:4</option>
+          <option value="mobile">9:16</option>
+        </select>
         <input
           type="text"
           value={searchQuery}
@@ -1091,7 +1641,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange]);
+  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, vpPreset, autoResult.reason, auditOn]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
@@ -1138,20 +1688,32 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if ((q && matchSet.has(node.id)) || highlightSet.has(node.id)) {
           next = { ...next, data: { ...next.data, matched: true } };
         }
-        if (projectFocusActive && next.type === 'project' && !highlightSet.has(next.id)) {
+        if (projectFocusActive && next.type === 'project' && !highlightSet.has(node.id)) {
           next = { ...next, data: { ...next.data, dimmed: true } };
+        }
+        // P-038 Phase 1: selected card glow (reference .selected state)
+        if (selectedNode && node.id === selectedNode.id) {
+          next = { ...next, data: { ...next.data, selected: true } };
         }
         return next;
       });
-  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds]);
+  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds, selectedNode]);
 
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
     const visibleNodeIds = new Set(filteredNodes.map(n => n.id));
-    return edges.filter(edge =>
-      visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)
-    );
-  }, [edges, filteredNodes]);
+    const hl = highlightIds && highlightIds.length > 0 ? new Set(highlightIds) : null;
+    return edges
+      .filter(edge => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target))
+      .map(edge => {
+        // P-038 Phase 4 states: incident edges highlight (2.6px), the rest dim
+        if (!hl) return edge;
+        const incident = hl.has(edge.source) || hl.has(edge.target);
+        return incident
+          ? { ...edge, style: { ...edge.style, opacity: 1, strokeWidth: 2.6 } }
+          : { ...edge, style: { ...edge.style, opacity: 0.09 } };
+      });
+  }, [edges, filteredNodes, highlightIds]);
 
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
     setSelectedDoc(null);
@@ -1262,14 +1824,30 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         </div>
       )}
 
-      {/* Graph Canvas */}
-      <div ref={canvasRef} className="flex-1 relative min-h-0">
+      {/* Graph Canvas — P-038 Phase 6: stage + optional aspect frame (the
+          dev viewport presets resize THIS frame; the canvas RO then re-fits) */}
+      <div
+        ref={stageRef}
+        className={`flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
+          vpPreset === 'fluid' ? '' : 'p-4'
+        }`}
+      >
+        <div
+          style={
+            frame ? { width: frame.w, height: frame.h } : { width: '100%', height: '100%' }
+          }
+          className={`relative min-w-0 min-h-0 ${
+            frame ? 'border border-zinc-700 rounded-lg shadow-2xl overflow-hidden' : ''
+          }`}
+        >
+      <div ref={canvasRef} className={`absolute inset-0 ${lodLow ? 'graph-lod' : ''}`}>
         {/* key forces a remount (and thus fitView) when the visible node set
             changes shape — otherwise the viewport stays zoomed into empty space */}
         <ReactFlow
           key={filterKey}
           nodes={filteredNodes}
           edges={filteredEdges}
+          edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
@@ -1277,11 +1855,14 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           onInit={(instance) => {
             rfInstanceRef.current = instance;
           }}
+          // P-038 Phase 2: semantic-zoom LOD + reference zoom clamps
+          onMove={(_e, vp) => setLodLow(vp.zoom < 0.45)}
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
           fitView
-          fitViewOptions={{ minZoom: 0.55 }}
+          fitViewOptions={{ minZoom: 0.1, maxZoom: 1.1, padding: 0.15 }}
           minZoom={0.1}
+          maxZoom={2.4}
           attributionPosition="bottom-left"
           className="bg-zinc-950"
         >
@@ -1309,17 +1890,96 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             }}
             ariaLabel="Mini map — drag to pan, scroll to zoom, click or tap to jump"
             nodeColor={(node) => {
-              if (node.type === 'project') return '#581c87';
-              if (node.type === 'session') return '#1e3a8a';
-              if (node.type === 'doclist') return '#831843';
-              if (node.type === 'checkpoint') return '#b45309';
-              if (node.type === 'event') return '#7e22ce';
+              // P-038: reference palette (matches card border tints)
+              if (node.type === 'project') return '#a855f7';
+              if (node.type === 'session') return '#818cf8';
+              if (node.type === 'doclist') return '#10b981';
+              if (node.type === 'checkpoint') return '#f59e0b';
+              if (node.type === 'event') return '#fb923c';
               return '#27272a';
             }}
             maskColor="rgba(0, 0, 0, 0.6)"
             className="bg-zinc-900 border border-zinc-800"
           />
         </ReactFlow>
+
+        {/* P-038 Phase 5: geometric audit HUD (overlap count swaps emerald↔rose) */}
+        {audit && (
+          <div className="absolute top-2 left-2 z-20 flex items-center gap-3 px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900/95 shadow-xl font-mono text-[10px] pointer-events-none">
+            <span className={audit.overlaps > 0 ? 'text-rose-400 font-semibold' : 'text-emerald-400 font-semibold'}>
+              {audit.overlaps > 0 ? `${audit.overlaps} OVERLAP` : 'NO OVERLAP'}
+            </span>
+            <span className="text-zinc-400">gap {audit.minGap.toFixed(0)}px</span>
+            <span className="text-zinc-500">{audit.ms.toFixed(1)}ms</span>
+            <span className="text-zinc-500">{audit.nodes}N · {audit.edges}E</span>
+          </div>
+        )}
+
+        {/* P-038 Phase 3d: engine scoreboard + AUTO reason (reference
+            renderScoreboard / updateEngineHUD) — click a row to override */}
+        {(scoreboardOn || autoEngine) && (
+          <div className="absolute top-12 left-2 z-20 w-60 rounded-md border border-zinc-700 bg-zinc-900/95 shadow-xl p-2">
+            <div className="flex items-center justify-between mb-1.5 px-1 gap-2">
+              <span className="font-mono text-[10px] text-zinc-300 truncate">
+                {ENGINE_META[layoutMode].name}
+                <span className={autoEngine ? 'text-purple-300' : 'text-zinc-500'}>
+                  {' · '}
+                  {autoEngine ? autoResult.reason : 'Manual Override'}
+                </span>
+              </span>
+              <span
+                className={`font-mono text-[9px] px-1.5 py-0.5 rounded border shrink-0 ${
+                  autoEngine
+                    ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                    : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                }`}
+              >
+                {autoEngine ? 'AUTO' : 'MANUAL'}
+              </span>
+            </div>
+            {(Object.keys(autoResult.scores) as EngineId[])
+              .slice()
+              .sort((a, b) => autoResult.scores[b] - autoResult.scores[a])
+              .map(id => {
+                const active = layoutMode === id;
+                const score = autoResult.scores[id];
+                return (
+                  <button
+                    key={id}
+                    onClick={() => {
+                      setAutoEngine(false);
+                      setLayoutMode(id);
+                    }}
+                    className={`w-full text-left px-2 py-1.5 rounded border transition mb-1 ${
+                      active
+                        ? 'bg-purple-500/15 border-purple-500/45 text-white'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    }`}
+                    title={ENGINE_META[id].hint}
+                  >
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="font-medium">{ENGINE_META[id].name}</span>
+                      <span
+                        className={`font-mono text-[10px] ${
+                          active ? 'text-purple-300 font-semibold' : 'text-zinc-500'
+                        }`}
+                      >
+                        {score}%
+                      </span>
+                    </div>
+                    <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          active ? 'bg-purple-500' : 'bg-zinc-600'
+                        }`}
+                        style={{ width: `${score}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+          </div>
+        )}
 
         {/* Selected Node Detail Panel */}
         {selectedNode && (
@@ -1434,6 +2094,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             </button>
           </div>
         )}
+      </div>
+        </div>
       </div>
     </div>
   );

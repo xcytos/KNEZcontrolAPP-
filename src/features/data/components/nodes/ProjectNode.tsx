@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Handle, Position, NodeProps } from 'reactflow';
-import { Database, FileText, CornerDownRight } from 'lucide-react';
+import { CornerDownRight } from 'lucide-react';
 
 export const ProjectNode = memo(({ data }: NodeProps) => {
   return (
@@ -18,17 +18,19 @@ export const ProjectNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Left} id="s-left" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
 
       <div
-        className={`w-[220px] bg-purple-900/40 border-2 border-purple-600 rounded-lg p-4 shadow-lg hover:shadow-purple-600/50 transition-all transition-opacity cursor-pointer ${
+        className={`graph-card w-[220px] h-[170px] flex flex-col bg-zinc-900 border border-purple-500/55 rounded-xl p-3.5 shadow-lg hover:shadow-purple-600/40 transition-all cursor-pointer overflow-hidden ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
-        } ${data.dimmed ? 'opacity-25 hover:opacity-100' : ''}`}
+        } ${data.dimmed ? 'opacity-20 hover:opacity-100 transition-opacity' : ''}`}
+        style={
+          data.selected
+            ? { boxShadow: '0 0 0 2px #f4f4f5, 0 0 28px rgba(168,85,247,0.45)' }
+            : undefined
+        }
       >
-        <div className="flex items-start justify-between mb-2 gap-2">
-          <div className="flex-1 min-w-0">
-            <div className="text-xs text-purple-200 font-semibold mb-1 tracking-wide">PROJECT</div>
-            <div className="text-[15px] font-bold text-purple-50 line-clamp-2 leading-snug">
-              {data.project.project_name}
-            </div>
-          </div>
+        <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-zinc-800">
+          <span className="node-badge text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+            PROJ
+          </span>
           {/* T-GAP-03: connected-projects cue — mirrors the list's 'N sub' badge */}
           {typeof data.childCount === 'number' && data.childCount > 0 && (
             <span
@@ -41,18 +43,22 @@ export const ProjectNode = memo(({ data }: NodeProps) => {
           )}
         </div>
 
-        <div className="text-xs text-purple-200 font-mono mt-2 truncate">
+        <div className="graph-card-title text-sm font-bold text-white line-clamp-2 leading-snug">
+          {data.project.project_name}
+        </div>
+
+        <div className="node-detail text-[10px] font-mono text-zinc-500 truncate mt-1">
           {data.project.project_id}
         </div>
 
-        <div className="flex items-center gap-3 mt-3 pt-3 border-t border-purple-700/50">
-          <div className="flex items-center gap-1 text-[13px] text-purple-100">
-            <Database className="w-3.5 h-3.5" />
-            <span>{data.sessionCount} sessions</span>
+        <div className="node-detail grid grid-cols-2 gap-1.5 mt-auto pt-2">
+          <div className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1 flex flex-col items-center">
+            <span className="text-xs font-bold font-mono text-purple-300">{data.sessionCount}</span>
+            <span className="text-[8px] uppercase tracking-wide text-zinc-500">sess</span>
           </div>
-          <div className="flex items-center gap-1 text-[13px] text-purple-100">
-            <FileText className="w-3.5 h-3.5" />
-            <span>{data.documentCount} docs</span>
+          <div className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1 flex flex-col items-center">
+            <span className="text-xs font-bold font-mono text-emerald-300">{data.documentCount}</span>
+            <span className="text-[8px] uppercase tracking-wide text-zinc-500">docs</span>
           </div>
         </div>
       </div>
