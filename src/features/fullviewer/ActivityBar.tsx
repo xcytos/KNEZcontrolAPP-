@@ -27,8 +27,9 @@ export const ActivityBar: React.FC<ActivityBarProps> = ({ activeLens, onLensChan
     return (
       <button
         onClick={onToggle}
-        className="absolute left-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-zinc-900 border border-zinc-800 rounded-r-lg flex items-center justify-center text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 transition-all z-10"
+        className="absolute left-0 top-1/2 -translate-y-1/2 w-6 h-16 bg-zinc-900 border border-zinc-800 rounded-r-lg flex items-center justify-center text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 transition-all z-20"
         title="Show Activity Bar"
+        aria-label="Show activity bar"
       >
         <ChevronLeft className="w-4 h-4 rotate-180" />
       </button>

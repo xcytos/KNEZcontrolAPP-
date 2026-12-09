@@ -21,7 +21,7 @@ export const CheckpointNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Left} id="s-left" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
 
       <div
-        className={`graph-card w-[200px] h-[110px] bg-zinc-900 border border-amber-500/50 rounded-xl p-3 shadow-lg hover:shadow-amber-600/40 transition-all cursor-pointer overflow-hidden flex flex-col ${
+        className={`graph-card w-[200px] h-[110px] bg-zinc-900 border border-amber-500/50 rounded-xl overflow-hidden shadow-lg hover:shadow-amber-600/40 transition-all cursor-pointer flex flex-col ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
         }`}
         style={
@@ -30,25 +30,35 @@ export const CheckpointNode = memo(({ data }: NodeProps) => {
             : undefined
         }
       >
-        <div className="flex items-center justify-between mb-1.5 pb-1.5 border-b border-zinc-800">
-          <span className="node-badge text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/30">
-            CP
+        {/* P-043: header strip in the node color — checkpoint id only (the id
+            already carries the number, so CP / #index badges were redundant) */}
+        <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-amber-500">
+          <span
+            className="graph-card-title font-mono font-bold text-[12px] text-zinc-900 truncate"
+            title={data.checkpointId}
+          >
+            {data.checkpointId}
           </span>
-          <div className="node-badge text-[10px] text-amber-100 font-mono bg-amber-500/15 px-1.5 py-0.5 rounded">
-            #{data.index}
-          </div>
-        </div>
-
-        <div className="graph-card-title text-[13px] font-bold font-mono text-amber-300 line-clamp-2 leading-snug flex-1">
-          {data.title || 'Checkpoint'}
-        </div>
-
-        <div className="node-detail flex items-center justify-between mt-1 pt-1.5 border-t border-zinc-800 text-[10px] text-zinc-500">
-          <span className="font-mono truncate">{data.checkpointId}</span>
-          <span className="flex items-center gap-1 flex-shrink-0">
+          <span className="flex items-center gap-1 flex-shrink-0 text-[10px] font-mono text-amber-950">
             <Calendar className="w-3 h-3" />
             {data.date}
           </span>
+        </div>
+
+        {/* P-043: the FULL checkpoint name gets the whole body — the old
+            header + footer squeeze clipped titles inside the block */}
+        <div className="flex-1 px-2.5 py-2 min-h-0 overflow-hidden">
+          <div
+            className="text-[14px] font-semibold text-zinc-100 leading-snug"
+            style={{
+              display: '-webkit-box',
+              WebkitLineClamp: 3,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+            }}
+          >
+            {data.title || 'Checkpoint'}
+          </div>
         </div>
       </div>
     </div>

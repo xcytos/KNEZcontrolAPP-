@@ -18,7 +18,7 @@ export const ProjectNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Left} id="s-left" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
 
       <div
-        className={`graph-card w-[220px] h-[170px] flex flex-col bg-zinc-900 border border-purple-500/55 rounded-xl p-3.5 shadow-lg hover:shadow-purple-600/40 transition-all cursor-pointer overflow-hidden ${
+        className={`graph-card w-[220px] h-[170px] flex flex-col bg-zinc-900 border border-purple-500/55 rounded-xl overflow-hidden shadow-lg hover:shadow-purple-600/40 transition-all cursor-pointer ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
         } ${data.dimmed ? 'opacity-20 hover:opacity-100 transition-opacity' : ''}`}
         style={
@@ -27,14 +27,16 @@ export const ProjectNode = memo(({ data }: NodeProps) => {
             : undefined
         }
       >
-        <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-zinc-800">
-          <span className="node-badge text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
-            PROJ
+        {/* P-043: header strip in the node color — project NAME lives here
+            (the PROJ badge carried no information) */}
+        <div className="flex items-start justify-between gap-2 px-2.5 py-1.5 bg-purple-600">
+          <span className="graph-card-title text-[15px] font-bold text-white line-clamp-2 leading-tight">
+            {data.project.project_name}
           </span>
           {/* T-GAP-03: connected-projects cue — mirrors the list's 'N sub' badge */}
           {typeof data.childCount === 'number' && data.childCount > 0 && (
             <span
-              className="flex items-center gap-0.5 flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-600/50 text-amber-200"
+              className="flex items-center gap-0.5 flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-100"
               title={`${data.childCount} connected sub-project${data.childCount === 1 ? '' : 's'}`}
             >
               <CornerDownRight className="w-3 h-3" />
@@ -43,22 +45,21 @@ export const ProjectNode = memo(({ data }: NodeProps) => {
           )}
         </div>
 
-        <div className="graph-card-title text-sm font-bold text-white line-clamp-2 leading-snug">
-          {data.project.project_name}
-        </div>
-
-        <div className="node-detail text-[10px] font-mono text-zinc-500 truncate mt-1">
-          {data.project.project_id}
-        </div>
-
-        <div className="node-detail grid grid-cols-2 gap-1.5 mt-auto pt-2">
-          <div className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1 flex flex-col items-center">
-            <span className="text-xs font-bold font-mono text-purple-300">{data.sessionCount}</span>
-            <span className="text-[8px] uppercase tracking-wide text-zinc-500">sess</span>
+        <div className="flex flex-col flex-1 px-2.5 pt-1.5 pb-2.5 min-h-0">
+          <div className="node-detail text-[11px] font-mono text-zinc-400 truncate">
+            {data.project.project_id}
           </div>
-          <div className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1 flex flex-col items-center">
-            <span className="text-xs font-bold font-mono text-emerald-300">{data.documentCount}</span>
-            <span className="text-[8px] uppercase tracking-wide text-zinc-500">docs</span>
+
+          {/* P-043: bigger stats cells */}
+          <div className="node-detail grid grid-cols-2 gap-1.5 mt-auto pt-2">
+            <div className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1.5 flex flex-col items-center">
+              <span className="text-sm font-bold font-mono text-purple-300">{data.sessionCount}</span>
+              <span className="text-[9px] uppercase tracking-wide text-zinc-500">sess</span>
+            </div>
+            <div className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1.5 flex flex-col items-center">
+              <span className="text-sm font-bold font-mono text-emerald-300">{data.documentCount}</span>
+              <span className="text-[9px] uppercase tracking-wide text-zinc-500">docs</span>
+            </div>
           </div>
         </div>
       </div>

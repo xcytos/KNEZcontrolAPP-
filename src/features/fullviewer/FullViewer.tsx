@@ -155,7 +155,10 @@ const FullViewerInner: React.FC<{
   const mainContentClass = layoutMode === 'compact' ? 'flex-1 overflow-hidden' : 'flex-1 flex flex-col overflow-hidden';
 
   return (
-    <div className="flex h-full bg-zinc-950 overflow-hidden">
+    // relative: anchors the ActivityBar reveal arrow (absolute left-0) to
+    // THIS container — without it the button positions against a random
+    // outer ancestor and the collapse/expand arrow stops receiving clicks.
+    <div className="relative flex h-full bg-zinc-950 overflow-hidden">
       <ActivityBar
         activeLens={activeLens}
         onLensChange={setActiveLens}

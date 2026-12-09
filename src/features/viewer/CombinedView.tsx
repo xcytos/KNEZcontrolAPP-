@@ -110,6 +110,7 @@ export const CombinedView: React.FC<CombinedViewProps> = ({ sessionContext }) =>
               showEvolution={panels.evolution}
               onToggleSessions={() => togglePanel('sessions')}
               onToggleEvolution={() => togglePanel('evolution')}
+              toolbarScope="combined"
             />
           </div>
         </div>

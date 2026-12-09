@@ -32,6 +32,8 @@ import {
 } from './layout/engines';
 import type { EngineId, AutoEngineResult } from './layout/engines';
 import { formatDateOnly } from '../../../utils/datetime';
+import { TimelineEventDetail } from './TimelineEventDetail';
+import type { TimelineEvent } from './TimelineEventDetail';
 
 interface RelationshipGraphProps {
   projects: Project[];
@@ -74,7 +76,7 @@ interface RelationshipGraphProps {
   checkpoints?: any[];
   /** P-031.2: timeline events ({id, timestamp, title}) that connect to the
    *  first checkpoint at-or-after their timestamp (else the last one). */
-  graphEvents?: { id: string; timestamp: string; title: string }[];
+  graphEvents?: { id: string; timestamp: string; title: string; type?: string; data?: any }[];
   /** P-033.3: session-viewer mode — render ONLY this session (no project
    *  block, no sibling sessions) anchored to its checkpoint chain. */
   viewerSessionId?: string;
@@ -213,7 +215,7 @@ type CpPlacement = 'vertical' | 'spiral' | 'lane-right' | 'lane-bottom';
 // chains through the real builder + AABB solver).
 export const buildCheckpointBlocks = (
   checkpoints: any[],
-  graphEvents: { id: string; timestamp: string; title: string }[],
+  graphEvents: { id: string; timestamp: string; title: string; type?: string; data?: any }[],
   baseNodes: Node[],
   placement: CpPlacement,
 ): { nodes: Node[]; edges: Edge[] } => {
@@ -308,7 +310,7 @@ export const buildCheckpointBlocks = (
           id: ev.id,
           type: 'event',
           position: { x: ex, y: ey },
-          data: { title: ev.title, timestamp: ev.timestamp },
+          data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
         } as Node);
         evEdges.push({
           id: `edge-${ev.id}-${groups[i].cpId}`,
@@ -355,7 +357,7 @@ export const buildCheckpointBlocks = (
           id: ev.id,
           type: 'event',
           position: { x: ex - EV_W / 2, y: ey - EV_H / 2 },
-          data: { title: ev.title, timestamp: ev.timestamp },
+          data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
         } as Node);
         evEdges.push({
           id: `edge-${ev.id}-${g.cpId}`,
@@ -411,7 +413,7 @@ export const buildCheckpointBlocks = (
             id: ev.id,
             type: 'event',
             position: { x: ex, y: ey },
-            data: { title: ev.title, timestamp: ev.timestamp },
+            data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
           } as Node);
           evEdges.push({
             id: `edge-${ev.id}-${groups[i].cpId}`,
@@ -439,7 +441,7 @@ export const buildCheckpointBlocks = (
             id: ev.id,
             type: 'event',
             position: { x: ex, y: ey },
-            data: { title: ev.title, timestamp: ev.timestamp },
+            data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
           } as Node);
           evEdges.push({
             id: `edge-${ev.id}-${groups[i].cpId}`,
@@ -521,11 +523,6 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [treeOrient, setTreeOrient] = useState<'auto' | 'h' | 'v'>('auto');
   // P-038 Phase 6: viewport size (canvas AR feeds the auto-engine scorer)
   const [vpSize, setVpSize] = useState({ w: 1280, h: 720, ar: 1280 / 720 });
-  // P-038 Phase 6: dev viewport presets — frame the canvas to a target aspect
-  const [vpPreset, setVpPreset] = useState<
-    'fluid' | 'ultrawide' | 'desktop' | 'square' | 'tablet' | 'mobile'
-  >('fluid');
-  const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
   // P-038 Phase 2: semantic-zoom LOD — below 0.45x cards degrade to chips
   const [lodLow, setLodLow] = useState(false);
   // Internal doc selection — works even when hosts don't wire onNavigateToDocument
@@ -534,6 +531,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     sessionId: string;
     projectId: string;
   } | null>(null);
+  // P-044: checkpoint/event "View Details" opens the shared timeline detail UI
+  const [detailEvent, setDetailEvent] = useState<TimelineEvent | null>(null);
 
   // Keep latest navigation callbacks in a ref so the expensive layout memo
   // depends ONLY on data (+ document visibility), never on inline closures.
@@ -1294,6 +1293,11 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const timer = window.setTimeout(() => {
       const instance = rfInstanceRef.current;
       if (!instance) return;
+      // P-043: never fit against a 0×0 / hidden container — a degenerate
+      // bounds calc yields a NaN/zero viewport and the whole graph vanishes
+      // until the next explicit refit.
+      const box = canvasRef.current;
+      if (!box || box.clientWidth < 10 || box.clientHeight < 10) return;
       // P-038 Phase 2: fit clamp [0.1, 1.1] (reference) — LOD covers legibility
       const base = { duration: 400, padding: 0.15, minZoom: 0.1, maxZoom: 1.1 };
       const fitIds = fitIdsRef.current;
@@ -1321,6 +1325,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const fitNow = () => {
       const instance = rfInstanceRef.current;
       if (!instance) return;
+      // P-043: skip degenerate containers (hidden pane mid-toggle) — fitting
+      // a 0×0 box corrupts the viewport and the graph disappears on zoom.
+      if (el.clientWidth < 10 || el.clientHeight < 10) return;
       const base = { duration: 0, padding: 0.15, minZoom: 0.1, maxZoom: 1.1 };
       const fitIds = fitIdsRef.current;
       if (fitIds && fitIds.length > 0) {
@@ -1369,43 +1376,6 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       window.clearTimeout(resizeTimer);
     };
   }, []);
-
-  // P-038 Phase 6: dev viewport presets — size the aspect frame inside the
-  // stage (fluid = no frame). The canvas RO above sees the frame resize and
-  // runs the standard debounced auto-fit + vpSize rescore.
-  const stageRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const RATIOS: Record<string, number> = {
-      ultrawide: 21 / 9,
-      desktop: 16 / 9,
-      square: 1,
-      tablet: 3 / 4,
-      mobile: 9 / 16,
-    };
-    const apply = () => {
-      if (vpPreset === 'fluid') {
-        setFrame(null);
-        return;
-      }
-      const pad = 32; // stage p-4 when framed
-      const maxW = Math.max(320, el.clientWidth - pad);
-      const maxH = Math.max(320, el.clientHeight - pad);
-      const ar = RATIOS[vpPreset] || 16 / 9;
-      let fw = maxW;
-      let fh = fw / ar;
-      if (fh > maxH) {
-        fh = maxH;
-        fw = fh * ar;
-      }
-      setFrame({ w: Math.round(fw), h: Math.round(fh) });
-    };
-    apply();
-    const ro = new ResizeObserver(apply);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [vpPreset]);
 
   // P-034: the controls content is shared — rendered inside the internal
   // controls bar by default hosts, or published to the top FullViewer
@@ -1549,21 +1519,6 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           <span className={`w-1.5 h-1.5 rounded-full ${auditOn && audit && audit.overlaps > 0 ? 'bg-rose-400' : 'bg-emerald-400'}`} />
           Audit
         </button>
-        {/* P-038 Phase 6: dev viewport aspect presets — frame the canvas */}
-        <select
-          value={vpPreset}
-          onChange={e => setVpPreset(e.target.value as typeof vpPreset)}
-          className="px-2 py-1.5 text-xs rounded border border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-zinc-500 focus:outline-none focus:border-purple-500"
-          title="Viewport aspect preset (dev tool) — frames the canvas to a target ratio"
-          aria-label="Viewport aspect preset"
-        >
-          <option value="fluid">Fluid</option>
-          <option value="ultrawide">21:9</option>
-          <option value="desktop">16:9</option>
-          <option value="square">1:1</option>
-          <option value="tablet">3:4</option>
-          <option value="mobile">9:16</option>
-        </select>
         <input
           type="text"
           value={searchQuery}
@@ -1641,7 +1596,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, vpPreset, autoResult.reason, auditOn]);
+  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
@@ -1824,23 +1779,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         </div>
       )}
 
-      {/* Graph Canvas — P-038 Phase 6: stage + optional aspect frame (the
-          dev viewport presets resize THIS frame; the canvas RO then re-fits) */}
-      <div
-        ref={stageRef}
-        className={`flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
-          vpPreset === 'fluid' ? '' : 'p-4'
-        }`}
-      >
-        <div
-          style={
-            frame ? { width: frame.w, height: frame.h } : { width: '100%', height: '100%' }
-          }
-          className={`relative min-w-0 min-h-0 ${
-            frame ? 'border border-zinc-700 rounded-lg shadow-2xl overflow-hidden' : ''
-          }`}
-        >
-      <div ref={canvasRef} className={`absolute inset-0 ${lodLow ? 'graph-lod' : ''}`}>
+      {/* Graph Canvas */}
+      <div ref={canvasRef} className={`flex-1 relative min-h-0 ${lodLow ? 'graph-lod' : ''}`}>
         {/* key forces a remount (and thus fitView) when the visible node set
             changes shape — otherwise the viewport stays zoomed into empty space */}
         <ReactFlow
@@ -2032,11 +1972,92 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                   </div>
                 </>
               )}
+
+              {/* P-044: checkpoint stats — memories / decisions / learnings */}
+              {selectedNode.type === 'checkpoint' && (() => {
+                const cp = selectedNode.data.checkpoint || {};
+                const count = (v: any) => {
+                  let p = v;
+                  if (typeof p === 'string') {
+                    try { p = JSON.parse(p || '[]'); } catch { p = []; }
+                  }
+                  return Array.isArray(p) ? p.length : 0;
+                };
+                const stats = [
+                  { label: 'memories', value: count(cp.learned_memories), color: 'text-blue-300' },
+                  { label: 'decisions', value: count(cp.decisions), color: 'text-orange-300' },
+                  { label: 'learnings', value: count(cp.findings), color: 'text-yellow-300' },
+                ];
+                return (
+                  <>
+                    <div className="flex justify-between text-zinc-400">
+                      <span>Checkpoint ID:</span>
+                      <span className="text-zinc-200 font-mono truncate ml-2" title={selectedNode.data.checkpointId}>
+                        {selectedNode.data.checkpointId}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 mt-3">
+                      {stats.map(s => (
+                        <div key={s.label} className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1.5 flex flex-col items-center">
+                          <span className={`text-sm font-bold font-mono ${s.color}`}>{s.value}</span>
+                          <span className="text-[9px] uppercase tracking-wide text-zinc-500">{s.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
+
+              {/* P-044: event summary — files changed feeds the shared detail */}
+              {selectedNode.type === 'event' && (() => {
+                const d = selectedNode.data.eventData || {};
+                let content: any = d.content;
+                if (typeof content === 'string') {
+                  try { content = JSON.parse(content); } catch { content = null; }
+                }
+                const files = content?.data?.files || d.files;
+                const fileCount = Array.isArray(files) ? files.length : 0;
+                return (
+                  <>
+                    <div className="text-zinc-200 text-sm font-medium leading-snug">
+                      {selectedNode.data.title}
+                    </div>
+                    <div className="flex justify-between text-zinc-400 mt-2">
+                      <span>Time:</span>
+                      <span className="text-zinc-200 font-mono text-xs">
+                        {formatDateOnly(selectedNode.data.timestamp)}
+                      </span>
+                    </div>
+                    {fileCount > 0 && (
+                      <div className="flex justify-between text-zinc-400">
+                        <span>Files changed:</span>
+                        <span className="text-cyan-300 font-mono">{fileCount}</span>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             <button
               onClick={() => {
-                if (selectedNode.data.onNavigate) {
+                if (selectedNode.type === 'checkpoint') {
+                  const cp = selectedNode.data.checkpoint;
+                  setDetailEvent({
+                    type: 'checkpoint',
+                    timestamp: cp?.created_at || new Date().toISOString(),
+                    data: cp || {
+                      checkpoint_id: selectedNode.data.checkpointId,
+                      title: selectedNode.data.title,
+                    },
+                  });
+                } else if (selectedNode.type === 'event') {
+                  setDetailEvent({
+                    type: selectedNode.data.eventType === 'dev_event' ? 'dev_event' : 'event',
+                    timestamp: selectedNode.data.timestamp,
+                    data: selectedNode.data.eventData || { title: selectedNode.data.title },
+                  });
+                } else if (selectedNode.data.onNavigate) {
                   handleNavigateAway(selectedNode.data.onNavigate);
                 }
               }}
@@ -2094,8 +2115,21 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             </button>
           </div>
         )}
-      </div>
-        </div>
+
+        {/* P-044: shared timeline detail overlay (checkpoint / event nodes) */}
+        {detailEvent && (
+          <div
+            className="absolute inset-0 z-30 bg-zinc-950/90 flex justify-end"
+            onClick={() => setDetailEvent(null)}
+          >
+            <div
+              className="w-full sm:w-[560px] max-w-full h-full bg-zinc-900 border-l border-zinc-800 shadow-2xl flex flex-col"
+              onClick={e => e.stopPropagation()}
+            >
+              <TimelineEventDetail event={detailEvent} onClose={() => setDetailEvent(null)} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

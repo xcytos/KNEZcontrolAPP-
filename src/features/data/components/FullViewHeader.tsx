@@ -9,6 +9,9 @@ interface FullViewHeaderProps {
   onFilterChange: (filters: EventTypeFilters) => void;
   onExport: (format: 'json' | 'markdown') => void;
   onClose: () => void;
+  /** P-044: 'page' = standalone modal header bar; 'toolbar' = content-only
+   *  row published into the FullViewer top Toolbar extras slot. */
+  variant?: 'page' | 'toolbar';
 }
 
 // P-033.1: the six timeline filters live in a Show dropdown (collapsed by
@@ -29,6 +32,7 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
   onFilterChange,
   onExport,
   onClose,
+  variant = 'page',
 }) => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [showMenuOpen, setShowMenuOpen] = useState(false);
@@ -38,8 +42,8 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
     { type: 'markdown', label: 'Export as Markdown' },
   ];
 
-  return (
-    <div className="h-16 border-b border-zinc-800 bg-zinc-900 flex items-center justify-between px-6 flex-shrink-0">
+  const content = (
+    <>
       {/* Left: Tab Switcher */}
       <div className="flex items-center gap-1">
         <TabButton
@@ -164,6 +168,20 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
           <X className="w-5 h-5 text-zinc-400" />
         </button>
       </div>
+    </>
+  );
+
+  if (variant === 'toolbar') {
+    return (
+      <div className="flex items-center justify-between gap-3 w-full min-w-0">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-16 border-b border-zinc-800 bg-zinc-900 flex items-center justify-between px-6 flex-shrink-0">
+      {content}
     </div>
   );
 };

@@ -8,16 +8,25 @@ import { RelationshipGraph } from './RelationshipGraph';
 import { SessionPromptsView } from './SessionPromptsView';
 import { Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '../../../components/ui/Toast';
+import { useFullViewer } from '../../fullviewer/FullViewerContext';
 import { formatDateOnly, formatDateTime } from '../../../utils/datetime';
 import { logger } from '../../../services/utils/LogService';
 
-export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
+interface SessionEvolutionFullViewExtraProps {
+  /** P-044: which FullViewer lens owns this instance — the header publishes
+   *  to the top Toolbar only while that lens is active (evolution lens is
+   *  mounted from both FullViewer and CombinedView). */
+  toolbarScope?: 'evolution' | 'combined';
+}
+
+export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEvolutionFullViewExtraProps> = ({
   sessionId,
   initialView = 'timeline',
   onClose,
   embedded = false,
   onNavigateToSession,
   refreshSignal = 0,
+  toolbarScope = 'evolution',
 }) => {
   const [activeView, setActiveView] = useState<'timeline' | 'graph' | 'prompts'>(initialView);
   const [filters, setFilters] = useState<EventTypeFilters>({
@@ -389,9 +398,46 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
           d.title ||
           d.event_type ||
           (t.type === 'dev_event' ? 'dev event' : 'event');
-        return { id: `ev-${d.event_id ?? i}`, timestamp: t.timestamp, title: String(title) };
+        // P-044: carry the full record so the graph's event detail panel can
+        // reuse the timeline's shared detail UI.
+        return { id: `ev-${d.event_id ?? i}`, timestamp: t.timestamp, title: String(title), type: t.type, data: d };
       });
   }, [sessionData]);
+
+  // ── P-044: header → top Toolbar (embedded hosts) ─────────────────────
+  // The full-view header (view tabs / Show filters / Export / Close)
+  // publishes into FullViewerContext.toolbarExtras while THIS instance's
+  // lens is active; ownership-aware updates prevent the graph lens from
+  // clobbering it (and vice versa). Modal hosts keep the inline header.
+  const { setToolbarExtras, activeLens } = useFullViewer();
+
+  const headerNode = useMemo(
+    () => (
+      <FullViewHeader
+        variant="toolbar"
+        activeView={activeView}
+        onViewChange={setActiveView}
+        filters={filters}
+        onFilterChange={setFilters}
+        onExport={handleExport}
+        onClose={onClose}
+      />
+    ),
+    [activeView, filters, handleExport, onClose],
+  );
+
+  useEffect(() => {
+    if (!embedded) return;
+    const owns = activeLens === toolbarScope;
+    if (owns && headerNode) {
+      setToolbarExtras(headerNode);
+    } else {
+      setToolbarExtras(prev => (prev === headerNode ? null : prev));
+    }
+    return () => {
+      setToolbarExtras(prev => (prev === headerNode ? null : prev));
+    };
+  }, [embedded, activeLens, toolbarScope, headerNode, setToolbarExtras]);
 
   return (
     <div
@@ -419,15 +465,17 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Header */}
-        <FullViewHeader
-          activeView={activeView}
-          onViewChange={setActiveView}
-          filters={filters}
-          onFilterChange={setFilters}
-          onExport={handleExport}
-          onClose={onClose}
-        />
+        {/* Header — embedded hosts publish it to the top Toolbar instead (P-044) */}
+        {!embedded && (
+          <FullViewHeader
+            activeView={activeView}
+            onViewChange={setActiveView}
+            filters={filters}
+            onFilterChange={setFilters}
+            onExport={handleExport}
+            onClose={onClose}
+          />
+        )}
 
         {/* Content */}
         <div className="flex-1 overflow-hidden relative">

@@ -90,6 +90,8 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
   const [expandedPrompt, setExpandedPrompt] = useState<string | null>(null);
   const [expandedCycle, setExpandedCycle] = useState<string | null>(null);
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
+  // P-044: focus tabs — one data domain at a time instead of one long list
+  const [activeTab, setActiveTab] = useState<'state' | 'cycles' | 'prompts' | 'tickets'>('state');
 
   useEffect(() => {
     let cancelled = false;
@@ -185,9 +187,41 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
     );
   }
 
+  const TABS: { id: typeof activeTab; label: string; icon: React.ReactNode; count?: number }[] = [
+    { id: 'state', label: 'State', icon: <Flag className="w-3.5 h-3.5" /> },
+    { id: 'cycles', label: 'Cycles', icon: <Radio className="w-3.5 h-3.5" />, count: cycles.length },
+    { id: 'prompts', label: 'Prompts', icon: <MessageSquare className="w-3.5 h-3.5" />, count: prompts.length },
+    { id: 'tickets', label: 'Tickets', icon: <Ticket className="w-3.5 h-3.5" />, count: tickets.length },
+  ];
+
   return (
-    <div className="h-full overflow-y-auto p-6 space-y-7 text-sm">
+    <div className="h-full overflow-y-auto p-6 text-sm">
+      {/* P-044: focus tabs — click a tab to show only that domain's data */}
+      <div className="flex items-center gap-1 mb-5 border-b border-zinc-800 pb-2" role="tablist">
+        {TABS.map(tab => (
+          <button
+            key={tab.id}
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-t transition-colors ${
+              activeTab === tab.id
+                ? 'bg-blue-600/15 text-blue-300 border-b-2 border-blue-500 -mb-[2px]'
+                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+            }`}
+          >
+            {tab.icon}
+            {tab.label}
+            {tab.count !== undefined && (
+              <span className="text-[10px] px-1 py-0.5 rounded bg-zinc-800 text-zinc-400">{tab.count}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-7">
       {/* ── 1. STATE (session_state blob) ─────────────────────────────── */}
+      {activeTab === 'state' && (
       <section>
         <SectionHeader icon={<Flag className="w-3.5 h-3.5" />} title="Session State" />
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -265,9 +299,10 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
           </div>
         )}
       </section>
+      )}
 
       {/* ── 2. CYCLES ─────────────────────────────────────────────────── */}
-      {cycles.length > 0 && (
+      {activeTab === 'cycles' && cycles.length > 0 && (
         <section>
           <SectionHeader icon={<Radio className="w-3.5 h-3.5" />} title="Cycles" count={cycles.length} />
           <div className="space-y-2">
@@ -335,7 +370,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
       )}
 
       {/* ── 3. PROMPTS ────────────────────────────────────────────────── */}
-      {prompts.length > 0 && (
+      {activeTab === 'prompts' && prompts.length > 0 && (
         <section>
           <SectionHeader
             icon={<MessageSquare className="w-3.5 h-3.5" />}
@@ -347,6 +382,8 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
               const key = String(p.prompt_id);
               const isOpen = expandedPrompt === key;
               const rawText = String(p.raw_text || '');
+              // P-044: text longer than ~5 lines gets a View more toggle
+              const isLongPrompt = rawText.length > 400 || rawText.split('\n').length > 5;
               return (
                 <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
                   <button
@@ -362,7 +399,19 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                       P-{String(p.prompt_number).padStart(3, '0')}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <div className="text-xs text-zinc-300 line-clamp-1">{rawText}</div>
+                      {/* P-044: full prompt text — up to 5 lines, then View more */}
+                      <div
+                        className={`text-xs text-zinc-300 whitespace-pre-wrap break-words ${
+                          isOpen ? '' : 'line-clamp-5'
+                        }`}
+                      >
+                        {rawText}
+                      </div>
+                      {isLongPrompt && (
+                        <span className="inline-block mt-1 text-[10px] font-medium text-blue-400 hover:text-blue-300">
+                          {isOpen ? 'View less \u2191' : 'View more \u2193'}
+                        </span>
+                      )}
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                         <Badge className={badgeClass(TYPE_COLORS, String(p.type_class || '').toUpperCase())}>
                           {p.type_class || 'NOTE'}
@@ -395,16 +444,6 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                       </span>
                     )}
                   </button>
-                  {isOpen && (
-                    <div className="px-4 pb-3 pt-2 border-t border-zinc-800/70">
-                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1.5">
-                        Raw prompt
-                      </div>
-                      <pre className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded p-3 whitespace-pre-wrap break-words max-h-64 overflow-y-auto leading-relaxed">
-                        {rawText}
-                      </pre>
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -413,7 +452,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
       )}
 
       {/* ── 4. TICKETS ────────────────────────────────────────────────── */}
-      {tickets.length > 0 && (
+      {activeTab === 'tickets' && tickets.length > 0 && (
         <section>
           <SectionHeader icon={<Ticket className="w-3.5 h-3.5" />} title="Tickets" count={tickets.length} />
           <div className="space-y-2">
@@ -449,6 +488,13 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                           <span className="text-[10px] text-zinc-600">cycle {t.cycle_number}</span>
                         )}
                       </div>
+                      {/* P-044: resolution shown ON the card, not buried in the expanded view */}
+                      {t.resolution && (
+                        <div className="mt-1.5 text-[11px] leading-snug text-emerald-300/90 line-clamp-2">
+                          <span className="text-zinc-500 font-medium">Resolution:</span>{' '}
+                          {t.resolution}
+                        </div>
+                      )}
                     </div>
                     {t.created_at && (
                       <span className="text-[10px] text-zinc-600 flex-shrink-0 mt-0.5">
@@ -483,6 +529,15 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
           </div>
         </section>
       )}
+
+      {/* Empty state for a selected tab with no rows */}
+      {activeTab !== 'state' &&
+        (activeTab === 'cycles' ? cycles : activeTab === 'prompts' ? prompts : tickets).length === 0 && (
+          <div className="text-center text-zinc-600 text-xs py-10">
+            No {activeTab} data for this session
+          </div>
+        )}
+      </div>
     </div>
   );
 };

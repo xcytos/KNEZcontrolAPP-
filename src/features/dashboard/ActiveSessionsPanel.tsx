@@ -14,6 +14,9 @@ interface ActiveSessionsPanelProps {
   onSessionClick?: (sessionId: string, projectId?: string) => void;
   /** When set, each row gets a one-click "assign to playground View" action. */
   onAssignSession?: (sessionId: string, projectId?: string, sessionName?: string) => void;
+  /** P-044: extra controls in the panel header (e.g. the split-pane
+   *  collapse arrow — the wrapper's duplicate Sessions header was removed). */
+  headerActions?: React.ReactNode;
 }
 
 interface ActivityEvent {
@@ -31,6 +34,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   currentSessionId,
   onSessionClick,
   onAssignSession,
+  headerActions,
 }) => {
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -306,12 +310,15 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
             Sessions
             <span className="text-[9px] font-normal text-zinc-500">({filteredSessions.length})</span>
           </h3>
-          <button
-            onClick={loadSessions}
-            className="p-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300 transition-colors"
-          >
-            <RefreshCw className="w-3 h-3" />
-          </button>
+          <div className="flex items-center gap-1">
+            {headerActions}
+            <button
+              onClick={loadSessions}
+              className="p-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300 transition-colors"
+            >
+              <RefreshCw className="w-3 h-3" />
+            </button>
+          </div>
         </div>
 
         {/* Filters Section */}
@@ -519,28 +526,6 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                 Showing all {filteredSessions.length} sessions
               </div>
             )}
-          </div>
-        )}
-
-        {/* Summary Stats */}
-        {!error && sessions.length > 0 && (
-          <div className="px-2 py-1.5 border-t border-zinc-800">
-            <div className="flex gap-1">
-              <div className="flex-1 p-1 bg-zinc-900/50 rounded text-center">
-                <div className="text-[8px] text-zinc-500">Total</div>
-                <div className="text-xs font-bold text-zinc-100">{sessions.length}</div>
-              </div>
-              <div className="flex-1 p-1 bg-green-900/20 rounded text-center">
-                <div className="text-[8px] text-green-400">Active</div>
-                <div className="text-xs font-bold text-green-300">
-                  {sessions.filter(s => (s as any).status === 'active').length}
-                </div>
-              </div>
-              <div className="flex-1 p-1 bg-purple-900/20 rounded text-center">
-                <div className="text-[8px] text-purple-400">Watching</div>
-                <div className="text-xs font-bold text-purple-300">{monitoredSessions.size}</div>
-              </div>
-            </div>
           </div>
         )}
       </div>

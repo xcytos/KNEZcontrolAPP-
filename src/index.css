@@ -93,13 +93,10 @@ pre {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* P-038 Phase2: semantic-zoom LOD — below 0.45x cards degrade to chips */
-.graph-lod .node-detail {
-  display: none !important;
-}
-.graph-lod .node-badge {
-  display: none !important;
-}
+/* P-038 Phase2: semantic-zoom LOD — below 0.45x, emphasis shifts to titles.
+   P-043 FIX: node content (ids / stats / badges) STAYS VISIBLE — the old
+   display:none rules made cards vanish after zooming out. LOD now only
+   strengthens the border and title so chips stay legible at small scale. */
 .graph-lod .graph-card {
   border-width: 2px !important;
 }

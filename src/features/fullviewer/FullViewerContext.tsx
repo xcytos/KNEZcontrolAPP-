@@ -23,9 +23,11 @@ interface FullViewerContextType extends FullViewerState {
   refreshToken: number;
   refreshAll: () => void;
   /** P-034: slot for lens-specific controls rendered in the top Toolbar
-   *  (graph lens publishes its stats/filters/toggles here). */
+   *  (graph lens publishes its stats/filters/toggles here; the evolution
+   *  full-view header publishes here too — P-044). Functional updaters are
+   *  allowed so publishers can do ownership-aware clears. */
   toolbarExtras: React.ReactNode;
-  setToolbarExtras: (node: React.ReactNode) => void;
+  setToolbarExtras: React.Dispatch<React.SetStateAction<React.ReactNode>>;
 }
 
 const defaultNavigation: NavigationState = {

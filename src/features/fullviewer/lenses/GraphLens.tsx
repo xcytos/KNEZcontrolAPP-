@@ -36,8 +36,13 @@ export const GraphLens: React.FC<GraphLensProps> = ({ onClose, onNavigateToSessi
   // so the slot must clear when another lens takes over).
   const { activeLens, setToolbarExtras } = useFullViewer();
   const [graphControls, setGraphControls] = useState<React.ReactNode>(null);
+  // P-034: publish the controls while the graph lens owns the toolbar.
+  // P-044 ownership rule: only clear OUR node — another publisher (the
+  // evolution full-view header) may have written the slot after us, and
+  // lens effects run in tree order (evolution mounts before graph).
   useEffect(() => {
-    setToolbarExtras(activeLens === 'graph' ? graphControls : null);
+    if (activeLens === 'graph') setToolbarExtras(graphControls);
+    else setToolbarExtras(prev => (prev === graphControls ? null : prev));
   }, [activeLens, graphControls, setToolbarExtras]);
 
   // Shared normalization — keeps parent_project_id so the bridge can walk

@@ -17,7 +17,7 @@ export const SessionNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Left} id="s-left" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
 
       <div
-        className={`graph-card w-[180px] h-[135px] flex flex-col bg-zinc-900 border border-indigo-500/40 rounded-xl p-3 shadow-lg hover:shadow-indigo-600/40 transition-all cursor-pointer overflow-hidden ${
+        className={`graph-card w-[180px] h-[135px] flex flex-col bg-zinc-900 border border-indigo-500/40 rounded-xl overflow-hidden shadow-lg hover:shadow-indigo-600/40 transition-all cursor-pointer ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
         } ${data.dimmed ? 'opacity-20 hover:opacity-100' : ''}`}
         style={
@@ -26,32 +26,35 @@ export const SessionNode = memo(({ data }: NodeProps) => {
             : undefined
         }
       >
-        <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-zinc-800">
-          <span className="node-badge flex items-center gap-1.5 text-[9px] font-mono text-indigo-300">
-            <span className="w-2 h-2 rounded-full bg-indigo-400" />
-            SESS
-          </span>
-          <span className="node-badge text-[9px] font-mono text-indigo-300 bg-indigo-500/15 px-1.5 py-0.5 rounded truncate max-w-[96px]">
+        {/* P-043: header strip in the node color — the display id IS the
+            identity (the SESS badge carried no information) */}
+        <div className="flex items-center px-2.5 py-1.5 bg-indigo-600">
+          <span
+            className="graph-card-title font-mono font-bold text-[13px] text-white truncate"
+            title={data.session.display_id}
+          >
             {data.session.display_id}
           </span>
         </div>
 
-        <div className="graph-card-title text-xs font-semibold text-zinc-100 line-clamp-2 leading-snug">
-          {data.session.name || 'Unnamed Session'}
-        </div>
-
-        <div className="node-detail flex items-center gap-3 mt-auto pt-1.5 border-t border-zinc-800 text-[13px] text-indigo-100">
-          <div className="flex items-center gap-1" title={`${data.documentCount} documents`}>
-            <FileText className="w-3.5 h-3.5" />
-            <span className="font-mono">{data.documentCount}</span>
+        <div className="flex flex-col flex-1 px-2.5 pt-1.5 pb-2 min-h-0">
+          <div className="text-xs font-semibold text-zinc-100 line-clamp-2 leading-snug">
+            {data.session.name || 'Unnamed Session'}
           </div>
-          {/* T-CPSTAT: checkpoints always visible with icon + number */}
-          <div
-            className="flex items-center gap-1"
-            title={`${data.session.checkpoint_count ?? 0} checkpoints`}
-          >
-            <GitBranch className="w-3.5 h-3.5" />
-            <span className="font-mono">{data.session.checkpoint_count ?? 0}</span>
+
+          <div className="node-detail flex items-center gap-3 mt-auto pt-1.5 border-t border-zinc-800 text-[13px] text-indigo-100">
+            <div className="flex items-center gap-1" title={`${data.documentCount} documents`}>
+              <FileText className="w-3.5 h-3.5" />
+              <span className="font-mono">{data.documentCount}</span>
+            </div>
+            {/* T-CPSTAT: checkpoints always visible with icon + number */}
+            <div
+              className="flex items-center gap-1"
+              title={`${data.session.checkpoint_count ?? 0} checkpoints`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span className="font-mono">{data.session.checkpoint_count ?? 0}</span>
+            </div>
           </div>
         </div>
       </div>
