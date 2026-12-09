@@ -165,16 +165,22 @@ const attachEdgeHandles = (edges: Edge[], nodes: Node[]): Edge[] => {
 };
 
 /**
- * P-031.2: golden-angle spiral of checkpoint blocks placed to the RIGHT of the
- * current layout's bounding box, plus event blocks fanned around the checkpoint
- * they happened before (first cp with created_at >= event.ts, else the last cp).
- * Chain edges (cp_i -> cp_{i+1}) + dashed event edges are returned with handles
- * already attached for the given node positions.
+ * P-031.2 / P-035: checkpoint blocks + their event children, layoutMode-aware.
+ *  - 'tree'   → vertical org-chart chain under the viewed session, events in
+ *                a 4-column grid beside each checkpoint (deterministic, no
+ *                overlap: slot-height advances the chain).
+ *  - 'spider' → ascending outward golden-angle spiral to the right of the base
+ *                bbox (2.2), events on a count-scaled full-circle ring around
+ *                the checkpoint they happened before (first cp with
+ *                created_at >= event.ts, else the last cp).
+ * Chain edges (cp_i -> cp_{i+1}) + dashed event edges are returned with
+ * handles already attached for the given node positions.
  */
 const buildCheckpointBlocks = (
   checkpoints: any[],
   graphEvents: { id: string; timestamp: string; title: string }[],
   baseNodes: Node[],
+  layoutMode: 'tree' | 'spider',
 ): { nodes: Node[]; edges: Edge[] } => {
   const cps = [...checkpoints].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
@@ -195,34 +201,10 @@ const buildCheckpointBlocks = (
   if (!Number.isFinite(maxX)) { minX = 0; maxX = 0; minY = 0; maxY = 0; }
 
   const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ≈ 137.5° Vogel increment
-  const R0 = 130;   // spiral start radius
+  const R0 = 200;   // P-035: start radius — keeps the cp0→cp1 chord (≈456px)
+                    // beyond the event-ring reach so fans can't collide
   const STEP = 88;  // radial growth per checkpoint (sqrt-scaled below)
   const CP_W = 200, CP_H = 110, EV_W = 170, EV_H = 64;
-  const cx = maxX + 420;
-  const cy = (minY + maxY) / 2;
-
-  const cpCenter = new Map<string, { x: number; y: number; angle: number }>();
-  const cpNodes: Node[] = cps.map((cp, i) => {
-    const angle = -Math.PI / 2 + i * GOLDEN;
-    const r = R0 + STEP * Math.sqrt(i);
-    const center = { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, angle };
-    const id = `cp-${cp.checkpoint_id}`;
-    cpCenter.set(id, center);
-    const created = cp.created_at ? new Date(cp.created_at) : null;
-    return {
-      id,
-      type: 'checkpoint',
-      position: { x: center.x - CP_W / 2, y: center.y - CP_H / 2 },
-      data: {
-        checkpoint: cp,
-        checkpointId: cp.checkpoint_id,
-        index: i + 1,
-        total: cps.length,
-        title: cp.title || cp.summary || 'Checkpoint',
-        date: created ? created.toLocaleDateString() : '',
-      },
-    } as Node;
-  });
 
   // Group events under the checkpoint they happened before
   const groups: { cpId: string; events: typeof graphEvents }[] = cps.map(cp => ({
@@ -240,35 +222,115 @@ const buildCheckpointBlocks = (
     groups[idx].events.push(ev);
   }
 
+  const makeCpNode = (cp: any, i: number, x: number, y: number): Node => {
+    const created = cp.created_at ? new Date(cp.created_at) : null;
+    return {
+      id: `cp-${cp.checkpoint_id}`,
+      type: 'checkpoint',
+      position: { x, y },
+      data: {
+        checkpoint: cp,
+        checkpointId: cp.checkpoint_id,
+        index: i + 1,
+        total: cps.length,
+        title: cp.title || cp.summary || 'Checkpoint',
+        date: created ? created.toLocaleDateString() : '',
+      },
+    } as Node;
+  };
+
+  const cpNodes: Node[] = [];
   const evNodes: Node[] = [];
   const evEdges: Edge[] = [];
-  groups.forEach((g, gi) => {
-    const center = cpCenter.get(g.cpId);
-    if (!center) return;
-    const m = g.events.length;
-    const spread = Math.min(0.62, 2.3 / Math.max(m, 1));
-    g.events.forEach((ev, k) => {
-      // Fan opposite the spiral travel direction, slight ring stagger
-      const a = center.angle + Math.PI + (k - (m - 1) / 2) * spread;
-      const r = 150 + (k % 2) * 48;
-      const ex = center.x + Math.cos(a) * r;
-      const ey = center.y + Math.sin(a) * r;
-      evNodes.push({
-        id: ev.id,
-        type: 'event',
-        position: { x: ex - EV_W / 2, y: ey - EV_H / 2 },
-        data: { title: ev.title, timestamp: ev.timestamp },
-      } as Node);
-      evEdges.push({
-        id: `edge-${ev.id}-${g.cpId}`,
-        source: ev.id,
-        target: g.cpId,
-        type: 'straight',
-        style: { stroke: '#a855f7', strokeDasharray: '5 4', strokeWidth: 1.5 },
+
+  if (layoutMode === 'tree') {
+    // P-035.1 TREE: vertical org-chart — session on top, checkpoint chain as
+    // a centered column beneath it, event children as a 4-column grid to the
+    // RIGHT of each checkpoint (slot-height advances the chain so event-heavy
+    // checkpoints never collide with the next chain block).
+    const sessionNode = baseNodes.find(n => n.type === 'session');
+    const sx = sessionNode ? sessionNode.position.x : 40;
+    const sy = sessionNode ? sessionNode.position.y : 40;
+    const sessSize = sessionNode ? nodeSize(sessionNode) : { w: SESSION_W, h: SESSION_H };
+    const cpX = sx + (sessSize.w - CP_W) / 2;
+    const EV_COL_GAP = 36, EV_ROW_GAP = 16, EV_COLS = 4;
+    let cursorY = sy + sessSize.h + 64;
+
+    cps.forEach((cp, i) => {
+      const cpY = cursorY;
+      cpNodes.push(makeCpNode(cp, i, cpX, cpY));
+
+      const m = groups[i].events.length;
+      const rows = Math.ceil(m / EV_COLS);
+      const stackH = rows > 0 ? rows * EV_H + (rows - 1) * EV_ROW_GAP : 0;
+      const gridTop = cpY + (CP_H - stackH) / 2;
+      groups[i].events.forEach((ev, k) => {
+        const col = k % EV_COLS;
+        const row = Math.floor(k / EV_COLS);
+        const ex = cpX + CP_W + 72 + col * (EV_W + EV_COL_GAP);
+        const ey = gridTop + row * (EV_H + EV_ROW_GAP);
+        evNodes.push({
+          id: ev.id,
+          type: 'event',
+          position: { x: ex, y: ey },
+          data: { title: ev.title, timestamp: ev.timestamp },
+        } as Node);
+        evEdges.push({
+          id: `edge-${ev.id}-${groups[i].cpId}`,
+          source: ev.id,
+          target: groups[i].cpId,
+          type: 'straight',
+          style: { stroke: '#a855f7', strokeDasharray: '5 4', strokeWidth: 1.5 },
+        });
+      });
+
+      cursorY += Math.max(CP_H, stackH) + 48;
+    });
+  } else {
+    // P-035.2 SPIDER: ascending outward golden-angle spiral (2.2) — each
+    // checkpoint connects to its NEXT one along the spiral; the whole spiral
+    // sits right of the base bbox and can never intrude into it (cx uses maxR).
+    const maxR = R0 + STEP * Math.sqrt(Math.max(cps.length - 1, 0));
+    const cx = maxX + maxR + 180;
+    const cy = (minY + maxY) / 2;
+    const cpCenter = new Map<string, { x: number; y: number; angle: number }>();
+
+    cps.forEach((cp, i) => {
+      const angle = -Math.PI / 2 + i * GOLDEN;
+      const r = R0 + STEP * Math.sqrt(i);
+      const center = { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, angle };
+      cpCenter.set(`cp-${cp.checkpoint_id}`, center);
+      cpNodes.push(makeCpNode(cp, i, center.x - CP_W / 2, center.y - CP_H / 2));
+    });
+
+    // Event children: full-circle even ring with a count-scaled radius —
+    // adjacent events clear each other (chord ≥ 197px) and the parent (≥240).
+    groups.forEach(g => {
+      const center = cpCenter.get(g.cpId);
+      if (!center) return;
+      const m = g.events.length;
+      const evR = Math.max(240, Math.ceil((m * 197) / (2 * Math.PI)) + 40);
+      g.events.forEach((ev, k) => {
+        const a = center.angle + Math.PI + (m > 1 ? (k * 2 * Math.PI) / m : 0);
+        const r = evR + (k % 2) * 36;
+        const ex = center.x + Math.cos(a) * r;
+        const ey = center.y + Math.sin(a) * r;
+        evNodes.push({
+          id: ev.id,
+          type: 'event',
+          position: { x: ex - EV_W / 2, y: ey - EV_H / 2 },
+          data: { title: ev.title, timestamp: ev.timestamp },
+        } as Node);
+        evEdges.push({
+          id: `edge-${ev.id}-${g.cpId}`,
+          source: ev.id,
+          target: g.cpId,
+          type: 'straight',
+          style: { stroke: '#a855f7', strokeDasharray: '5 4', strokeWidth: 1.5 },
+        });
       });
     });
-    void gi;
-  });
+  }
 
   // Chain: each checkpoint connects to its next checkpoint
   const chainEdges: Edge[] = cps.slice(0, -1).map((_, i) => ({
@@ -768,8 +830,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     if (!checkpoints || checkpoints.length === 0) {
       return { nodes: displayNodes, edges: [] as Edge[] };
     }
-    return buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes);
-  }, [displayNodes, checkpoints, graphEvents]);
+    return buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, layoutMode);
+  }, [displayNodes, checkpoints, graphEvents, layoutMode]);
 
   const finalEdges = useMemo(
     () => (checkpointEdges.length > 0 ? [...displayEdges, ...checkpointEdges] : displayEdges),
