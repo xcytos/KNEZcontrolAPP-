@@ -36,6 +36,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
     insights: true,
     files: true,
     documents: true,
+    prompts: true,
+    cycles: true,
   });
   const [sessionData, setSessionData] = useState<SessionFullData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,6 +61,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
     if (loadRef.current) return;
     loadRef.current = true;
     const requestTime = Date.now();
+    // P-050: prompt/cycle/state payload feeds the timeline merge below
+    let promptPayload: { prompts?: any[]; cycles?: any[]; state?: any } | null = null;
     logger.info('session_timeline', 'Loading session', { sessionId, time: new Date().toISOString() });
     try {
       setLoading(true);
@@ -88,6 +92,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
       try {
         const pd = await taqwinDataService.getSessionPromptData(sessionId);
         const pt = pd.state?.prompt_tracker;
+        promptPayload = pd;
         setPromptSummary({
           total: pt?.total_prompts ?? pd.prompts?.length ?? 0,
           cycle: pt?.current_cycle ?? 0,
@@ -182,6 +187,35 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         logger.warn('session_timeline', 'File changes load failed', { error: String(err) });
       }
       
+      // P-050: full session activity — prompts, cycles and the state snapshot
+      // join the feed so the chart shows EVERYTHING (realtime simulator).
+      (promptPayload?.prompts || []).forEach((p: any) => {
+        const num = p.prompt_number != null ? `P${String(p.prompt_number).padStart(3, '0')}` : 'Prompt';
+        const preview = String(p.raw_text || '').replace(/\s+/g, ' ').slice(0, 90);
+        timeline.push({
+          type: 'prompt',
+          timestamp: p.created_at || session.created_at,
+          data: { ...p, title: preview ? `${num}: ${preview}` : num },
+        });
+      });
+      (promptPayload?.cycles || []).forEach((c: any) => {
+        const label = `Cycle ${c.cycle_number ?? c.cycle_key ?? ''}`.trim();
+        timeline.push({
+          type: 'cycle',
+          timestamp: c.started_at || c.completed_at || session.created_at,
+          data: { ...c, title: label },
+        });
+      });
+      if (promptPayload?.state) {
+        const st = promptPayload.state;
+        const stAt = st.last_action?.at || st.last_action?.timestamp;
+        timeline.push({
+          type: 'state',
+          timestamp: stAt || session.created_at,
+          data: { ...st, title: `State · ${st.phase || '—'}` },
+        });
+      }
+
       // Sort timeline by timestamp (newest first)
       timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       
@@ -275,6 +309,16 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
     }
     loadSessionData();
   }, [sessionId, refreshSignal, loadSessionData]);
+
+  // P-050: realtime session-activity simulator — re-poll every 30s (skipped
+  // while the tab is hidden) so new prompts/cycles/events stream into the
+  // timeline without a manual refresh.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!document.hidden) loadSessionData();
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, [loadSessionData]);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -372,6 +416,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
     // T-UI-02: dev_event used to bypass every filter (unclickable-off) —
     // both event kinds now follow the single Events toggle.
     if ((event.type === 'event' || event.type === 'dev_event') && !filters.events) return false;
+    if (event.type === 'prompt' && !filters.prompts) return false;
+    if (event.type === 'cycle' && !filters.cycles) return false;
     if (event.type === 'decision' && !filters.decisions) return false;
     if (event.type === 'insight' && !filters.insights) return false;
     if (event.type === 'file' && !filters.files) return false;

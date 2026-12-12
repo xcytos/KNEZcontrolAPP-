@@ -29,16 +29,18 @@ export const CheckpointNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Left} id="s-left" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
 
       <div
-        className={`graph-card w-[200px] h-[110px] bg-zinc-900 border border-amber-500/50 rounded-xl overflow-hidden shadow-lg hover:shadow-amber-600/40 transition-all cursor-pointer flex flex-col ${
+        className={`graph-card w-[200px] min-h-[110px] bg-zinc-900 border border-amber-500/50 rounded-xl overflow-hidden shadow-lg hover:shadow-amber-600/40 transition-all cursor-pointer flex flex-col ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
-        } ${data.latest ? 'graph-card-latest' : ''}`}
+        } ${data.latest ? 'graph-card-latest' : ''} ${
+          data.located ? 'graph-card-locate' : ''
+        }`}
         style={cardStyle}
       >
         {/* P-043: header strip in the node color — checkpoint id only (the id
             already carries the number, so CP / #index badges were redundant) */}
         <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-amber-500">
           <span
-            className="graph-card-title font-mono font-bold text-[12px] text-zinc-900 truncate"
+            className="graph-card-title font-mono font-bold text-[12px] text-zinc-900 break-all"
             title={data.checkpointId}
           >
             {data.checkpointId}
@@ -49,18 +51,10 @@ export const CheckpointNode = memo(({ data }: NodeProps) => {
           </span>
         </div>
 
-        {/* P-043: the FULL checkpoint name gets the whole body — the old
-            header + footer squeeze clipped titles inside the block */}
-        <div className="flex-1 px-2.5 py-2 min-h-0 overflow-hidden">
-          <div
-            className="text-[14px] font-semibold text-zinc-100 leading-snug"
-            style={{
-              display: '-webkit-box',
-              WebkitLineClamp: 3,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-            }}
-          >
+        {/* P-043/P-050: the FULL checkpoint name gets the whole body — no
+            line-clamp, no fixed height; the card grows with the text */}
+        <div className="flex-1 px-2.5 py-2 min-h-0">
+          <div className="text-[14px] font-semibold text-zinc-100 leading-snug">
             {data.title || 'Checkpoint'}
           </div>
         </div>

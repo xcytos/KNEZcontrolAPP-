@@ -23,6 +23,9 @@ const FILTER_ITEMS: { key: keyof EventTypeFilters; label: string; color: string 
   { key: 'insights', label: 'Insights', color: 'text-yellow-400' },
   { key: 'files', label: 'Files', color: 'text-cyan-400' },
   { key: 'documents', label: 'Documents', color: 'text-pink-400' },
+  // P-050: prompt + cycle entries in the session activity feed
+  { key: 'prompts', label: 'Prompts', color: 'text-teal-400' },
+  { key: 'cycles', label: 'Cycles', color: 'text-sky-400' },
 ];
 
 export const FullViewHeader: React.FC<FullViewHeaderProps> = ({

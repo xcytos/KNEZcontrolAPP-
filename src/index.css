@@ -121,3 +121,17 @@ pre {
 .graph-card-latest {
   animation: latest-glow 2.4s ease-in-out infinite;
 }
+
+/* P-050: cyan breathing glow on the current-location nodes (Locate control) */
+@keyframes locate-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0);
+  }
+  50% {
+    box-shadow: 0 0 24px 8px rgba(34, 211, 238, 0.6);
+  }
+}
+.graph-card-locate {
+  animation: locate-glow 1.6s ease-in-out infinite;
+}

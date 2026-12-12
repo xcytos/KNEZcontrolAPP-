@@ -35,7 +35,7 @@ export interface SessionStats {
 }
 
 export interface TimelineEvent {
-  type: 'checkpoint' | 'event' | 'dev_event' | 'decision' | 'insight' | 'pattern' | 'file' | 'document';
+  type: 'checkpoint' | 'event' | 'dev_event' | 'decision' | 'insight' | 'pattern' | 'file' | 'document' | 'prompt' | 'cycle' | 'state';
   timestamp: string;
   data: any;
 }
@@ -79,6 +79,9 @@ export interface EventTypeFilters {
   insights: boolean;
   files: boolean;
   documents: boolean;
+  /** P-050: prompt + cycle entries (session activity simulator) */
+  prompts: boolean;
+  cycles: boolean;
 }
 
 export interface ExportFormat {

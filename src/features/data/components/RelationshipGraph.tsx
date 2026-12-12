@@ -12,7 +12,7 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import type { ReactFlowInstance } from 'reactflow';
-import { X, Network, GitBranch, Share2, Layers, Hexagon } from 'lucide-react';
+import { X, Network, GitBranch, Share2, Layers, Hexagon, LocateFixed } from 'lucide-react';
 import { Project, SessionListItem } from '../../../services/data/TaqwinDataService';
 import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
@@ -570,6 +570,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   } | null>(null);
   // P-044: checkpoint/event "View Details" opens the shared timeline detail UI
   const [detailEvent, setDetailEvent] = useState<TimelineEvent | null>(null);
+  // P-050: nodes glowing as the "current location" after Locate is pressed
+  const [locateIds, setLocateIds] = useState<string[]>([]);
 
   // Keep latest navigation callbacks in a ref so the expensive layout memo
   // depends ONLY on data (+ document visibility), never on inline closures.
@@ -1587,6 +1589,33 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     };
   }, []);
 
+  // P-050: floating Locate control — zooms to the CURRENT location (viewer
+  // session / bridge focus / latest checkpoint+event) and lights the target
+  // nodes with a cyan glow for a few seconds.
+  const handleLocate = useCallback(() => {
+    const instance = rfInstanceRef.current;
+    if (!instance) return;
+    const all = nodesRef.current;
+    const focus = fitIdsRef.current;
+    const focusSet = focus && focus.length > 0 ? new Set(focus) : null;
+    const targets = all.filter(n =>
+      viewerSessionId
+        ? n.id === `session-${viewerSessionId}` || n.data?.latest
+        : focusSet
+          ? focusSet.has(n.id)
+          : !!n.data?.latest,
+    );
+    const use = targets.length > 0 ? targets : all.slice(0, 1);
+    if (use.length === 0) return;
+    const ids = use.map(n => n.id);
+    setLocateIds(ids);
+    window.setTimeout(
+      () => setLocateIds(prev => prev.filter(id => !ids.includes(id))),
+      5000,
+    );
+    instance.fitView({ nodes: use, duration: 500, padding: 0.3, minZoom: 0.1, maxZoom: 1.25 });
+  }, [viewerSessionId]);
+
   // P-034: the controls content is shared — rendered inside the internal
   // controls bar by default hosts, or published to the top FullViewer
   // Toolbar through onExternalControls (graph lens) so the canvas keeps
@@ -1835,6 +1864,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
     // Bridge emphasis (T-INT-02): ring the focused selection like a search hit
     const highlightSet = new Set(highlightIds || []);
+    // P-050: current-location glow targets
+    const locateSet = locateIds.length > 0 ? new Set(locateIds) : null;
     // T-MSW-03: with a PROJECT focused, every other project block sits at 25%
     // opacity (hover restores 100% inside ProjectNode).
     const projectFocusActive = (highlightIds || []).some(id => id.startsWith('project-'));
@@ -1862,9 +1893,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if (selectedNode && node.id === selectedNode.id) {
           next = { ...next, data: { ...next.data, selected: true } };
         }
+        // P-050: locate glow — cyan breathing halo on the current location
+        if (locateSet && locateSet.has(node.id)) {
+          next = { ...next, data: { ...next.data, located: true } };
+        }
         return next;
       });
-  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds, selectedNode]);
+  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds, selectedNode, locateIds]);
 
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
@@ -2114,7 +2149,19 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           />
         </ReactFlow>
 
-        {/* P-038 Phase 5: geometric audit HUD (overlap count swaps emerald↔rose) */}
+        {/* P-050: floating Locate — zooms to the current location with glow */}
+        <button
+          onClick={handleLocate}
+          className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-cyan-700/60 bg-zinc-900/95 shadow-xl font-mono text-[10px] text-cyan-300 hover:bg-zinc-800 hover:text-cyan-200 transition-colors"
+          title="Zoom to the current location (session / focus / latest checkpoint)"
+        >
+          <LocateFixed className="w-3.5 h-3.5" />
+          Locate
+        </button>
+
+        {/* P-038 Phase 5: geometric audit HUD (overlap count swaps emerald↔rose).
+            P-050 floating-UI tiers: HUD cluster (audit/scoreboard/Locate) z-20
+            → side panels (detail card) z-30 → full overlays z-40. */}
         {audit && (
           <div className="absolute top-2 left-2 z-20 flex items-center gap-3 px-3 py-1.5 rounded-md border border-zinc-700 bg-zinc-900/95 shadow-xl font-mono text-[10px] pointer-events-none">
             <span className={audit.overlaps > 0 ? 'text-rose-400 font-semibold' : 'text-emerald-400 font-semibold'}>
@@ -2131,7 +2178,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         {(scoreboardOn || autoEngine) && (
           <div className="absolute top-12 left-2 z-20 w-60 rounded-md border border-zinc-700 bg-zinc-900/95 shadow-xl p-2">
             <div className="flex items-center justify-between mb-1.5 px-1 gap-2">
-              <span className="font-mono text-[10px] text-zinc-300 truncate">
+              <span className="font-mono text-[10px] text-zinc-300 break-words">
                 {ENGINE_META[layoutMode].name}
                 <span className={autoEngine ? 'text-purple-300' : 'text-zinc-500'}>
                   {' · '}
@@ -2194,7 +2241,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
         {/* Selected Node Detail Panel */}
         {selectedNode && (
-          <div className="absolute top-4 right-4 w-80 max-w-[calc(100%-2rem)] bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl p-4 z-10">
+          <div className="absolute top-4 right-4 w-80 max-w-[calc(100%-2rem)] bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl p-4 z-30">
             <div className="flex items-start justify-between mb-3">
               <div>
                 <div className="text-xs text-zinc-500 uppercase">{selectedNode.type}</div>
@@ -2222,7 +2269,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                     <span>Documents:</span>
                     <span className="text-zinc-200">{selectedNode.data.documentCount}</span>
                   </div>
-                  <div className="text-xs text-zinc-500 mt-2 font-mono truncate">
+                  <div className="text-xs text-zinc-500 mt-2 font-mono break-all">
                     {selectedNode.data.project.project_path}
                   </div>
                 </>
@@ -2263,7 +2310,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                   <>
                     <div className="flex justify-between text-zinc-400">
                       <span>Checkpoint ID:</span>
-                      <span className="text-zinc-200 font-mono truncate ml-2" title={selectedNode.data.checkpointId}>
+                      <span className="text-zinc-200 font-mono break-all ml-2" title={selectedNode.data.checkpointId}>
                         {selectedNode.data.checkpointId}
                       </span>
                     </div>
@@ -2344,7 +2391,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         {/* P-044: shared timeline detail overlay (checkpoint / event nodes) */}
         {detailEvent && (
           <div
-            className="absolute inset-0 z-30 bg-zinc-950/90 flex justify-end"
+            className="absolute inset-0 z-40 bg-zinc-950/90 flex justify-end"
             onClick={() => setDetailEvent(null)}
           >
             <div

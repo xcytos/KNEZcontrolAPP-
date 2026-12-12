@@ -49,7 +49,8 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
   };
 
   // Sort timeline by timestamp (NEWEST FIRST for bottom-to-top display - latest at top)
-  const validTypes = new Set(['checkpoint', 'event', 'dev_event', 'decision', 'insight', 'pattern', 'file', 'document']);
+  // P-050: prompt/cycle/state entries join the session activity feed
+  const validTypes = new Set(['checkpoint', 'event', 'dev_event', 'decision', 'insight', 'pattern', 'file', 'document', 'prompt', 'cycle', 'state']);
   const sortedTimeline = useMemo(() => {
     return [...timeline]
       .filter(event => event && validTypes.has(event.type))
@@ -97,6 +98,12 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
           </button>
         </div>
       )}
+
+      {/* P-050: realtime simulator badge — the host re-polls every 30s */}
+      <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5 px-2 py-1 rounded-md border border-emerald-700/60 bg-zinc-900/95 shadow-xl font-mono text-[10px] text-emerald-300 select-none">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+        LIVE · 30s
+      </div>
 
       {/* Vertical Timeline - Main Content */}
       <div className="flex-1 overflow-y-auto">

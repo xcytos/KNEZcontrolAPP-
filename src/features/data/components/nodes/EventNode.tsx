@@ -27,13 +27,15 @@ export const EventNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Left} id="s-left" className="!bg-transparent !border-transparent w-1.5 h-1.5" />
 
       <div
-        className={`graph-card w-[170px] h-16 bg-zinc-900 border border-orange-500/40 rounded-full px-3 shadow-lg hover:shadow-orange-600/40 transition-all cursor-pointer overflow-hidden flex items-center gap-2 ${
+        className={`graph-card w-[170px] min-h-16 bg-zinc-900 border border-orange-500/40 rounded-full px-3 py-2 shadow-lg hover:shadow-orange-600/40 transition-all cursor-pointer overflow-hidden flex items-center gap-2 ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
-        } ${data.latest ? 'graph-card-latest' : ''}`}
+        } ${data.latest ? 'graph-card-latest' : ''} ${
+          data.located ? 'graph-card-locate' : ''
+        }`}
         style={cardStyle}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-orange-400 flex-shrink-0" />
-        <span className="graph-card-title flex-1 min-w-0 text-[11px] font-medium text-orange-200 truncate">
+        <span className="graph-card-title flex-1 min-w-0 text-[11px] font-medium text-orange-200">
           {data.title || 'Event'}
         </span>
         <span className="node-badge text-[9px] font-mono text-orange-400/80 flex-shrink-0">EV</span>

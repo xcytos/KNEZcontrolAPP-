@@ -7,6 +7,9 @@ import {
   FileText,
   Activity,
   X,
+  MessageSquare,
+  Radio,
+  Flag,
 } from 'lucide-react';
 import { DocumentViewer } from './DocumentViewer';
 import { formatDateTime, formatDateOnly, formatTimeOnly } from '../../../utils/datetime';
@@ -18,7 +21,18 @@ import { Document } from './DocumentList';
  * nodes can open the exact same detail UI ("reuse that shared UI component").
  */
 export interface TimelineEvent {
-  type: 'checkpoint' | 'event' | 'dev_event' | 'decision' | 'insight' | 'pattern' | 'file' | 'document';
+  type:
+    | 'checkpoint'
+    | 'event'
+    | 'dev_event'
+    | 'decision'
+    | 'insight'
+    | 'pattern'
+    | 'file'
+    | 'document'
+    | 'prompt'
+    | 'cycle'
+    | 'state';
   timestamp: string;
   data: any;
 }
@@ -52,6 +66,12 @@ export const getEventColor = (type: string) => {
       return { bg: 'bg-purple-500', border: 'border-purple-400', text: 'text-purple-400' };
     case 'dev_event':
       return { bg: 'bg-indigo-500', border: 'border-indigo-400', text: 'text-indigo-400' };
+    case 'prompt':
+      return { bg: 'bg-cyan-500', border: 'border-cyan-400', text: 'text-cyan-400' };
+    case 'cycle':
+      return { bg: 'bg-sky-500', border: 'border-sky-400', text: 'text-sky-400' };
+    case 'state':
+      return { bg: 'bg-zinc-600', border: 'border-zinc-500', text: 'text-zinc-400' };
     default:
       return { bg: 'bg-zinc-500', border: 'border-zinc-400', text: 'text-zinc-400' };
   }
@@ -74,6 +94,12 @@ export const getEventIcon = (type: string | undefined | null) => {
       return FileText;
     case 'dev_event':
       return Activity;
+    case 'prompt':
+      return MessageSquare;
+    case 'cycle':
+      return Radio;
+    case 'state':
+      return Flag;
     default:
       return Activity;
   }
@@ -179,8 +205,12 @@ export const TimelineEventDetail: React.FC<TimelineEventDetailProps> = ({ event,
 
             return (
               <>
-                {/* Checkpoint ID */}
-                {(parsedData.checkpoint_id || parsedData.title) && (
+                {/* Checkpoint ID (P-050: prompt/cycle/state entries get their
+                    own sections below instead of a checkpoint box) */}
+                {event.type !== 'prompt' &&
+                  event.type !== 'cycle' &&
+                  event.type !== 'state' &&
+                  (parsedData.checkpoint_id || parsedData.title) && (
                   <div>
                     <div className="text-xs font-medium text-zinc-400 mb-1.5 flex items-center gap-2">
                       <CheckCircle className="w-3 h-3" />
@@ -202,6 +232,125 @@ export const TimelineEventDetail: React.FC<TimelineEventDetailProps> = ({ event,
                         </div>
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* P-050: prompt entry — full raw text, never trimmed */}
+                {event.type === 'prompt' && (
+                  <div>
+                    <div className="text-xs font-medium text-zinc-400 mb-1.5 flex items-center gap-2">
+                      <MessageSquare className="w-3 h-3" />
+                      Prompt{parsedData.prompt_number != null ? ` P${String(parsedData.prompt_number).padStart(3, '0')}` : ''}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {parsedData.status && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-cyan-950/60 border-cyan-800/60 text-cyan-300">
+                          {parsedData.status}
+                        </span>
+                      )}
+                      {parsedData.processing_status && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-zinc-800 border-zinc-700 text-zinc-300">
+                          {parsedData.processing_status}
+                        </span>
+                      )}
+                      {parsedData.type_class && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-zinc-800 border-zinc-700 text-zinc-300">
+                          {parsedData.type_class}
+                        </span>
+                      )}
+                      {parsedData.cycle != null && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-sky-950/60 border-sky-800/60 text-sky-300">
+                          cycle {parsedData.cycle}
+                        </span>
+                      )}
+                    </div>
+                    <pre className="text-xs text-zinc-300 bg-zinc-800/50 p-3 rounded whitespace-pre-wrap break-words leading-relaxed">
+                      {String(parsedData.raw_text || '(empty)')}
+                    </pre>
+                  </div>
+                )}
+
+                {/* P-050: cycle entry — status + consolidated meaning */}
+                {event.type === 'cycle' && (
+                  <div>
+                    <div className="text-xs font-medium text-zinc-400 mb-1.5 flex items-center gap-2">
+                      <Radio className="w-3 h-3" />
+                      Cycle {parsedData.cycle_number ?? parsedData.cycle_key ?? ''}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {parsedData.status && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-sky-950/60 border-sky-800/60 text-sky-300">
+                          {parsedData.status}
+                        </span>
+                      )}
+                      {parsedData.analysis_status && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-zinc-800 border-zinc-700 text-zinc-300">
+                          {parsedData.analysis_status}
+                        </span>
+                      )}
+                      {parsedData.prompts_logged != null && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded border bg-zinc-800 border-zinc-700 text-zinc-300">
+                          {parsedData.prompts_logged} prompts
+                        </span>
+                      )}
+                    </div>
+                    {parsedData.consolidated_meaning ? (
+                      <div>
+                        <div className="text-[10px] text-zinc-500 uppercase tracking-wide mb-1">
+                          Consolidated meaning
+                        </div>
+                        <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
+                          {parsedData.consolidated_meaning}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-zinc-600 italic">No consolidated meaning yet.</div>
+                    )}
+                  </div>
+                )}
+
+                {/* P-050: state snapshot — the session_state blob at a glance */}
+                {event.type === 'state' && (
+                  <div>
+                    <div className="text-xs font-medium text-zinc-400 mb-1.5 flex items-center gap-2">
+                      <Flag className="w-3 h-3" />
+                      Session State{parsedData.phase ? ` · ${parsedData.phase}` : ''}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        ['Prompts', parsedData.prompt_tracker?.total_prompts ?? parsedData.prompt_tracker?.total ?? '—'],
+                        ['Cycle', parsedData.prompt_tracker?.current_cycle ?? parsedData.prompt_tracker?.cycle ?? '—'],
+                        [
+                          'Tickets',
+                          parsedData.ticket_tracker
+                            ? `${parsedData.ticket_tracker.tickets_closed ?? parsedData.ticket_tracker.fulfilled ?? 0}/${parsedData.ticket_tracker.tickets_created ?? parsedData.ticket_tracker.total ?? 0}`
+                            : '—',
+                        ],
+                        [
+                          'Checkpoints',
+                          parsedData.checkpoint_tracker?.checkpoints_created ??
+                            parsedData.checkpoint_tracker?.total ??
+                            '—',
+                        ],
+                        [
+                          'Dev events',
+                          parsedData.dev_event_tracker?.events_logged ?? parsedData.dev_event_tracker?.total ?? '—',
+                        ],
+                        ['Phase', parsedData.phase || '—'],
+                      ] as Array<[string, any]>).map(([k, v]) => (
+                        <div key={k} className="bg-zinc-800/50 p-2 rounded">
+                          <div className="text-[10px] text-zinc-500 uppercase">{k}</div>
+                          <div className="text-sm font-mono text-zinc-200">{v}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {parsedData.last_action && (
+                      <div className="mt-2 text-xs text-zinc-400">
+                        Last action:{' '}
+                        <span className="font-mono text-zinc-300">{parsedData.last_action.action}</span>{' '}
+                        via <span className="font-mono text-zinc-300">{parsedData.last_action.tool}</span>
+                      </div>
+                    )}
                   </div>
                 )}
 
