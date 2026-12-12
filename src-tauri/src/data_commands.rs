@@ -5,6 +5,7 @@ use std::process::Command;
 use sqlx::postgres::PgPool;
 use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::database::*;
 use crate::repositories;
@@ -594,6 +595,60 @@ pub async fn orm_list_documents(
     match repositories::document_repo::list_all(&db, limit).await {
         Ok(docs) => Ok(DatabaseResponse::success(docs)),
         Err(e) => Ok(DatabaseResponse::error(format!("Query failed: {}", e))),
+    }
+}
+
+#[tauri::command]
+pub async fn orm_get_document(
+    state: State<'_, SeaOrmState>,
+    host: String,
+    port: u16,
+    database: String,
+    user: String,
+    password: String,
+    document_id: String,
+) -> Result<DatabaseResponse<Option<crate::entities::postgres::documents::Model>>, String> {
+    let db = connect_postgres_or_managed(&state, &host, port, &database, &user, &password).await?;
+    let id = match Uuid::parse_str(&document_id) {
+        Ok(v) => v,
+        Err(e) => return Ok(DatabaseResponse::error(format!("Invalid document_id: {}", e))),
+    };
+    match repositories::document_repo::get_by_id(&db, id).await {
+        Ok(doc) => Ok(DatabaseResponse::success(doc)),
+        Err(e) => Ok(DatabaseResponse::error(format!("Get failed: {}", e))),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn orm_update_document(
+    state: State<'_, SeaOrmState>,
+    host: String,
+    port: u16,
+    database: String,
+    user: String,
+    password: String,
+    document_id: String,
+    title: Option<String>,
+    doc_type: Option<String>,
+    slug: Option<String>,
+    category: Option<String>,
+    purpose: Option<String>,
+    project_name: Option<String>,
+    tags: Option<Vec<String>>,
+) -> Result<DatabaseResponse<crate::entities::postgres::documents::Model>, String> {
+    let db = connect_postgres_or_managed(&state, &host, port, &database, &user, &password).await?;
+    let id = match Uuid::parse_str(&document_id) {
+        Ok(v) => v,
+        Err(e) => return Ok(DatabaseResponse::error(format!("Invalid document_id: {}", e))),
+    };
+    match repositories::document_repo::update_fields(
+        &db, id, title, doc_type, slug, category, purpose, project_name, tags,
+    )
+    .await
+    {
+        Ok(doc) => Ok(DatabaseResponse::success(doc)),
+        Err(e) => Ok(DatabaseResponse::error(format!("Update failed: {}", e))),
     }
 }
 

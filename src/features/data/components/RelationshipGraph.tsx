@@ -18,6 +18,7 @@ import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
 import { SessionNode } from './nodes/SessionNode';
 import { SessionDocumentsNode } from './nodes/SessionDocumentsNode';
+import { DocumentViewerNode, DOCLIST_VIEWER_W, DOCLIST_VIEWER_H } from './nodes/DocumentViewerNode';
 import { CheckpointNode } from './nodes/CheckpointNode';
 import { EventNode } from './nodes/EventNode';
 import { ObstacleAwareEdge } from './edges/ObstacleAwareEdge';
@@ -32,6 +33,7 @@ import {
 } from './layout/engines';
 import type { EngineId, AutoEngineResult } from './layout/engines';
 import { formatDateOnly } from '../../../utils/datetime';
+import { usePersistedState } from '../../../hooks/usePersistedState';
 import { TimelineEventDetail } from './TimelineEventDetail';
 import type { TimelineEvent } from './TimelineEventDetail';
 
@@ -99,6 +101,7 @@ const nodeTypes = {
   project: ProjectNode,
   session: SessionNode,
   doclist: SessionDocumentsNode,
+  docviewer: DocumentViewerNode,
   checkpoint: CheckpointNode,
   event: EventNode,
 };
@@ -130,35 +133,39 @@ const SESSION_ROW_GAP = 48; // horizontal gap between session CELLS in a row
 const SESSIONS_PER_ROW = 3; // wrap sessions into rows of max 3
 const SESSION_ROW_GAP_V = 44; // vertical gap between wrapped session rows
 // Compact doc-list box (one per session, replaces individual doc nodes)
-const DOCLIST_W = 180;
+// T-WIDTH: 180 → 270 (1.5×) — full titles were overflowing the old width.
+const DOCLIST_W = 270;
 // P-038 acceptance: both gaps honor the ≥24px clearance contract (the old
 // 14/18 left every session↔doclist pair under the AABB pad, forcing solver
 // pushes on static geometry).
 const DOCLIST_SIDE_GAP = 24; // horizontal gap between session and its side doc box
 const DOCLIST_BELOW_GAP = 24; // vertical gap session -> doc box placed below
 const DOCLIST_HEADER_H = 30; // matches text-xs header row (T-TEXT-01)
-const DOCLIST_ROW_H = 28; // matches text-xs rows with py-1 (T-TEXT-01)
-const DOCLIST_MORE_H = 18;
+const DOCLIST_ROW_H = 36; // multi-line full titles (was 28 single-line truncate)
+const DOCLIST_MORE_H = 22; // +/− expand toggle row
 const DOCLIST_PAD = 10;
 const DOCLIST_MAX_ROWS = 4;
 
-const estimateDocListHeight = (docCount: number): number => {
+const estimateDocListHeight = (docCount: number, expanded = false): number => {
   if (docCount <= 0) return 0;
-  const rows = Math.min(docCount, DOCLIST_MAX_ROWS) * DOCLIST_ROW_H;
-  const more = docCount > DOCLIST_MAX_ROWS ? DOCLIST_MORE_H : 0;
-  return DOCLIST_PAD + DOCLIST_HEADER_H + rows + more + DOCLIST_PAD;
+  const showAll = expanded || docCount <= DOCLIST_MAX_ROWS;
+  const rows = (showAll ? docCount : DOCLIST_MAX_ROWS) * DOCLIST_ROW_H;
+  const toggle = docCount > DOCLIST_MAX_ROWS ? DOCLIST_MORE_H : 0;
+  return DOCLIST_PAD + DOCLIST_HEADER_H + rows + toggle + DOCLIST_PAD;
 };
 
 /** Real rendered size of a node (must match nodes/*.tsx widths/heights). */
 const nodeSize = (n: Node): { w: number; h: number } => {
   if (n.type === 'project') return { w: PROJECT_W, h: PROJECT_H };
   if (n.type === 'session') return { w: SESSION_W, h: SESSION_H };
+  if (n.type === 'docviewer') return { w: DOCLIST_VIEWER_W, h: DOCLIST_VIEWER_H };
   if (n.type === 'checkpoint') return { w: 200, h: 110 };
   if (n.type === 'event') return { w: 170, h: 64 };
   const docs = (n.data?.documents as unknown[]) || [];
+  const expanded = !!n.data?.expanded;
   return {
     w: DOCLIST_W,
-    h: estimateDocListHeight(docs.length) || DOCLIST_HEADER_H + DOCLIST_PAD * 2,
+    h: estimateDocListHeight(docs.length, expanded) || DOCLIST_HEADER_H + DOCLIST_PAD * 2,
   };
 };
 
@@ -537,26 +544,26 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   onExternalControls,
 }) => {
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
-  const [showProjects, setShowProjects] = useState(true);
-  const [showSessions, setShowSessions] = useState(true);
-  const [showDocuments, setShowDocuments] = useState(false); // Hide documents by default for cleaner view
-  const [orphanFilter, setOrphanFilter] = useState<'none' | 'sessions' | 'documents'>('none');
+  const [showProjects, setShowProjects] = usePersistedState('knez.graph.showProjects', true);
+  const [showSessions, setShowSessions] = usePersistedState('knez.graph.showSessions', true);
+  const [showDocuments, setShowDocuments] = usePersistedState('knez.graph.showDocuments', false);
+  const [orphanFilter, setOrphanFilter] = usePersistedState<'none' | 'sessions' | 'documents'>('knez.graph.orphanFilter', 'none');
   const [searchQuery, setSearchQuery] = useState('');
   // T-LAY-01 / P-038 Phase 3d: layout engine — org-chart tree, radial spider,
   // tree+telemetry-lane hybrid, orbital clusters, or honeycomb pack.
-  const [layoutMode, setLayoutMode] = useState<EngineId>('tree');
+  const [layoutMode, setLayoutMode] = usePersistedState<EngineId>('knez.graph.layoutMode', 'tree');
   // P-038 Phase 3d: auto-engine — score engines for viewport + data and follow
   // the winner; any manual engine pick drops back to override.
-  const [autoEngine, setAutoEngine] = useState(false);
+  const [autoEngine, setAutoEngine] = usePersistedState('knez.graph.autoEngine', false);
   const [scoreboardOn, setScoreboardOn] = useState(false);
   // P-038 Phase 3c: tree orientation — auto flips to horizontal at AR ≥ 1.65
-  const [treeOrient, setTreeOrient] = useState<'auto' | 'h' | 'v'>('auto');
+  const [treeOrient, setTreeOrient] = usePersistedState<'auto' | 'h' | 'v'>('knez.graph.treeOrient', 'auto');
   // P-038 Phase 6: viewport size (canvas AR feeds the auto-engine scorer)
   const [vpSize, setVpSize] = useState({ w: 1280, h: 720, ar: 1280 / 720 });
   // P-038 Phase 2: semantic-zoom LOD — below 0.45x cards degrade to chips
   const [lodLow, setLodLow] = useState(false);
-  // Internal doc selection — works even when hosts don't wire onNavigateToDocument
-  const [selectedDoc, setSelectedDoc] = useState<{
+  // Document viewer as a graph node (nearest empty space + fit session+doclist+viewer)
+  const [docViewer, setDocViewer] = useState<{
     doc: Document;
     sessionId: string;
     projectId: string;
@@ -574,6 +581,17 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const treeH = treeOrient === 'h' || (treeOrient === 'auto' && vpSize.ar >= 1.65);
 
   // Transform data into graph nodes and edges
+  const [expandedDocLists, setExpandedDocLists] = useState<Set<string>>(new Set());
+
+  const toggleDocListExpand = (sessionId: string) => {
+    setExpandedDocLists(prev => {
+      const next = new Set(prev);
+      if (next.has(sessionId)) next.delete(sessionId);
+      else next.add(sessionId);
+      return next;
+    });
+  };
+
   const { nodes: initialNodes, edges: initialEdges, stats, orphanSessionIds, orphanDocumentIds } = useMemo(() => {
     const nodes: Node[] = [];
     const edges: Edge[] = [];
@@ -770,7 +788,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
             // --- ONE compact doc-list box per session ---
             if (showDocuments && sessionDocs.length > 0) {
-              const listH = estimateDocListHeight(sessionDocs.length);
+              const isExpanded = expandedDocLists.has(sessionId);
+              const listH = estimateDocListHeight(sessionDocs.length, isExpanded);
               const dx =
                 side === 'left'
                   ? cellX
@@ -788,11 +807,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                 position: { x: dx, y: dy },
                 data: {
                   documents: sessionDocs,
+                  expanded: isExpanded,
                   matched: false,
+                  onToggleExpand: () => toggleDocListExpand(sessionId),
                   onOpenDocument: (docId: string) => {
                     const doc = sessionDocs.find(d => d.document_id === docId);
                     if (doc) {
-                      setSelectedDoc({ doc, sessionId, projectId });
+                      setDocViewer({ doc, sessionId, projectId });
                       navRef.current.onNavigateToDocument?.(docId);
                     }
                   },
@@ -938,7 +959,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           blockBottom = Math.max(blockBottom, sy + SESSION_H);
 
           if (showDocuments && sessionDocs.length > 0) {
-            const listH = estimateDocListHeight(sessionDocs.length);
+            const isExpanded = expandedDocLists.has(sessionId);
+            const listH = estimateDocListHeight(sessionDocs.length, isExpanded);
             const dx = sx + SESSION_W + DOCLIST_SIDE_GAP;
             const dy = sy + Math.max(0, (SESSION_H - listH) / 2);
             nodes.push({
@@ -947,11 +969,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               position: { x: dx, y: dy },
               data: {
                 documents: sessionDocs,
+                expanded: isExpanded,
                 matched: false,
+                onToggleExpand: () => toggleDocListExpand(sessionId),
                 onOpenDocument: (docId: string) => {
                   const doc = sessionDocs.find(d => d.document_id === docId);
                   if (doc) {
-                    setSelectedDoc({ doc, sessionId, projectId });
+                    setDocViewer({ doc, sessionId, projectId });
                     navRef.current.onNavigateToDocument?.(docId);
                   }
                 },
@@ -1028,7 +1052,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
     return { nodes, edges, stats, orphanSessionIds, orphanDocumentIds };
     // NOTE: navigation callbacks intentionally excluded — read through navRef
-  }, [projects, allSessions, allDocuments, showDocuments, projectStats, viewerSessionId, treeH]);
+  }, [projects, allSessions, allDocuments, showDocuments, projectStats, viewerSessionId, treeH, expandedDocLists]);
 
   // T-LAY-01: Spider (radial) layout — zero-dependency re-position pass over
   // the tree structure (BFS depth → concentric rings, recursive angular
@@ -1208,18 +1232,139 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // P-038 Phase 4: every edge routes through the obstacle-aware custom type;
   // obstacle rects (post-solver, top-left) ride along on edge data — the same
   // array reference on every edge keeps memo cost flat.
+  // T-EDGE-FIX: re-attach handles against FINAL (post-AABB-solver) positions —
+  // displayEdges was computed pre-solver, so focus/zoom used stale handle sides.
   const finalEdges = useMemo(() => {
-    const base = checkpointEdges.length > 0 ? [...displayEdges, ...checkpointEdges] : displayEdges;
+    const reattached = attachEdgeHandles(displayEdges, finalNodes);
+    const base =
+      checkpointEdges.length > 0 ? [...reattached, ...checkpointEdges] : reattached;
     const obstacles: Rect[] = finalNodes.map(n => {
       const { w, h } = nodeSize(n);
       return { id: n.id, x: n.position.x, y: n.position.y, w, h };
     });
-    return base.map(e => ({
-      ...e,
-      type: 'obstacle',
-      data: { ...(e.data || {}), obstacles },
-    }));
+    return base.map(e => {
+      // Force the intended semantic stroke — BaseEdge must never fall back to
+      // the default grey when style is partial after re-attach/obstacle wrap.
+      const style = { ...(e.style || {}) };
+      if (e.id.includes('-doclist') || e.target.startsWith('doclist-') || e.source.startsWith('doclist-')) {
+        style.stroke = style.stroke || '#10b981';
+        style.strokeWidth = style.strokeWidth || 1.5;
+      }
+      return {
+        ...e,
+        type: 'obstacle',
+        style,
+        data: { ...(e.data || {}), obstacles },
+      };
+    });
   }, [displayEdges, checkpointEdges, finalNodes]);
+
+  // --- Document viewer node: nearest empty space + edges + fit targets ---
+  const findNearestEmptySlot = useCallback(
+    (anchor: { x: number; y: number; w: number; h: number }, occupied: Node[]): { x: number; y: number } => {
+      const GAP = 56;
+      const candidates: { x: number; y: number }[] = [
+        { x: anchor.x + anchor.w + GAP, y: anchor.y },
+        { x: anchor.x - DOCLIST_VIEWER_W - GAP, y: anchor.y },
+        { x: anchor.x, y: anchor.y + anchor.h + GAP },
+        { x: anchor.x, y: anchor.y - DOCLIST_VIEWER_H - GAP },
+      ];
+      // spiral outward from the first free side
+      for (let ring = 1; ring <= 6; ring++) {
+        candidates.push(
+          { x: anchor.x + anchor.w + GAP + ring * 40, y: anchor.y + ring * 40 },
+          { x: anchor.x - DOCLIST_VIEWER_W - GAP - ring * 40, y: anchor.y - ring * 40 },
+          { x: anchor.x + ring * 40, y: anchor.y + anchor.h + GAP + ring * 40 },
+        );
+      }
+      const rects = occupied.map(n => {
+        const { w, h } = nodeSize(n);
+        return { x: n.position.x, y: n.position.y, w, h };
+      });
+      const overlaps = (r: { x: number; y: number }) =>
+        rects.some(
+          o =>
+            r.x < o.x + o.w + 16 &&
+            r.x + DOCLIST_VIEWER_W + 16 > o.x &&
+            r.y < o.y + o.h + 16 &&
+            r.y + DOCLIST_VIEWER_H + 16 > o.y,
+        );
+      for (const c of candidates) {
+        if (!overlaps(c)) return c;
+      }
+      return { x: anchor.x + anchor.w + GAP, y: anchor.y };
+    },
+    [],
+  );
+
+  const nodesWithViewer = useMemo(() => {
+    if (!docViewer) return finalNodes;
+    const sid = docViewer.sessionId;
+    const anchor =
+      finalNodes.find(n => n.id === `doclist-${sid}`) ||
+      finalNodes.find(n => n.id === `session-${sid}`);
+    if (!anchor) return finalNodes;
+    const aw = nodeSize(anchor);
+    const slot = findNearestEmptySlot(
+      { x: anchor.position.x, y: anchor.position.y, w: aw.w, h: aw.h },
+      finalNodes,
+    );
+    const viewerNode: Node = {
+      id: `docviewer-${docViewer.doc.document_id}`,
+      type: 'docviewer',
+      position: slot,
+      data: {
+        document: docViewer.doc,
+        matched: true,
+        onClose: () => setDocViewer(null),
+      },
+    };
+    return [...finalNodes, viewerNode];
+  }, [finalNodes, docViewer, findNearestEmptySlot]);
+
+  const edgesWithViewer = useMemo(() => {
+    if (!docViewer) return finalEdges;
+    const vid = `docviewer-${docViewer.doc.document_id}`;
+    const sid = docViewer.sessionId;
+    const extra: Edge[] = [
+      {
+        id: `edge-doclist-${sid}-viewer`,
+        source: `doclist-${sid}`,
+        target: vid,
+        type: 'obstacle',
+        animated: false,
+        style: { stroke: '#f472b6', strokeWidth: 1.8 },
+        data: { obstacles: [] },
+      },
+      {
+        id: `edge-session-${sid}-viewer`,
+        source: `session-${sid}`,
+        target: vid,
+        type: 'obstacle',
+        animated: false,
+        style: { stroke: '#f472b6', strokeWidth: 1.4, strokeDasharray: '4 4' },
+        data: { obstacles: [] },
+      },
+    ];
+    const withObs = attachEdgeHandles([...finalEdges, ...extra], nodesWithViewer);
+    const obstacles: Rect[] = nodesWithViewer.map(n => {
+      const { w, h } = nodeSize(n);
+      return { id: n.id, x: n.position.x, y: n.position.y, w, h };
+    });
+    return withObs.map(e => {
+      const style = { ...(e.style || {}) };
+      if (e.target.startsWith('doclist-') || e.source.startsWith('doclist-')) {
+        style.stroke = style.stroke || '#10b981';
+        style.strokeWidth = style.strokeWidth || 1.5;
+      }
+      return {
+        ...e,
+        type: 'obstacle' as const,
+        style,
+        data: { ...(e.data || {}), obstacles },
+      };
+    });
+  }, [finalEdges, nodesWithViewer, docViewer]);
 
   // P-038 Phase 5: live geometric audit (toggle via the controls bar)
   const [auditOn, setAuditOn] = useState(false);
@@ -1304,9 +1449,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // Re-sync graph when underlying data or layout mode changes (fixes stale-node
   // bug). User-dragged positions are discarded on data change — data is truth.
   useEffect(() => {
-    setNodes(finalNodes);
-    setEdges(finalEdges);
-  }, [finalNodes, finalEdges, setNodes, setEdges]);
+    setNodes(nodesWithViewer);
+    setEdges(edgesWithViewer);
+  }, [nodesWithViewer, edgesWithViewer, setNodes, setEdges]);
 
   // Bridge layer (T-GRAPH-03 / T-INT-02): animate fitView when the focus
   // scope OR the layout mode changes. Runs AFTER the re-sync effect above so
@@ -1314,6 +1459,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // (the selection stays centered) with a sane maxZoom, else frame the whole
   // scope. T-TIER-02: minZoom floor keeps node text legible.
   const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
+  // When a document viewer node opens, zoom to frame session + doclist + viewer.
+  const fitSignal = docViewer ? `dv-${docViewer.doc.document_id}` : '';
+  const prevFitRef = useRef<string>('');
   // cp count joins the signal so adding/removing checkpoint blocks re-frames;
   // when checkpoints are present the ref starts null so the FIRST run fires
   // (mount fitView otherwise only sees the pre-sync nodes and misses the spiral).
@@ -1352,6 +1500,34 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // every lens/tab via display:none, so ReactFlow's fitView-on-init runs at
   // 0x0 and the viewport stays "compacted" until something forces a refit.
   const canvasRef = useRef<HTMLDivElement>(null);
+
+  // When a document viewer node opens, zoom to frame session + doclist + viewer.
+  useEffect(() => {
+    if (!fitSignal || fitSignal === prevFitRef.current) return;
+    prevFitRef.current = fitSignal;
+    const timer = window.setTimeout(() => {
+      const instance = rfInstanceRef.current;
+      const box = canvasRef.current;
+      if (!instance || !box || box.clientWidth < 10 || box.clientHeight < 10) return;
+      const sid = docViewer?.sessionId;
+      const targets = nodesRef.current.filter(
+        n =>
+          n.id === `docviewer-${docViewer?.doc.document_id}` ||
+          (sid && (n.id === `session-${sid}` || n.id === `doclist-${sid}`)),
+      );
+      if (targets.length > 0) {
+        instance.fitView({
+          duration: 450,
+          padding: 0.2,
+          minZoom: 0.2,
+          maxZoom: 1.25,
+          nodes: targets,
+        });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [fitSignal, docViewer]);
+
   const wasHiddenRef = useRef(false);
   useEffect(() => {
     const el = canvasRef.current;
@@ -1668,6 +1844,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if (node.type === 'project' && !showProjects) return false;
         if (node.type === 'session' && !showSessions) return false;
         if (node.type === 'doclist' && !showDocuments) return false;
+        // Document viewer nodes always render when open (independent of docs toggle)
+        if (node.type === 'docviewer') return true;
         // Orphan-only mode: keep only the orphaned entities themselves
         if (orphanIdSet && !orphanIdSet.has(node.id.replace(/^(session|doclist)-/, ''))) return false;
         return true;
@@ -1691,21 +1869,75 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
     const visibleNodeIds = new Set(filteredNodes.map(n => n.id));
-    const hl = highlightIds && highlightIds.length > 0 ? new Set(highlightIds) : null;
+
+    // Effective highlight = bridge focus ∪ graph click selection.
+    // ROOT CAUSE of dark doc edges: project focus only put `project-*` in hl,
+    // so session→doclist edges were never "incident" and stayed at 0.15.
+    const hl = new Set<string>(highlightIds || []);
+    if (selectedNode) {
+      hl.add(selectedNode.id);
+      if (selectedNode.type === 'project') {
+        const pid = selectedNode.data?.project?.project_id;
+        for (const n of nodes) {
+          if (n.type === 'session' && (n.data?.session?.project_id || '') === pid) {
+            const sid = n.data.session.session_id || n.data.session.id;
+            hl.add(n.id);
+            hl.add(`doclist-${sid}`);
+          }
+        }
+      }
+    }
+    const focusActive = hl.size > 0;
+    if (!focusActive) return edges;
+
+    // session_id → project_id (from session nodes) so project focus can
+    // mark that project's session/doclist edges as incident (opacity 100).
+    const sessionProject = new Map<string, string>();
+    for (const n of nodes) {
+      if (n.type === 'session' && n.data?.session) {
+        const sid = String(n.data.session.session_id || n.data.session.id || '');
+        sessionProject.set(sid, n.data.session.project_id || '');
+      }
+    }
+
+    const related = (id: string): boolean => {
+      if (hl.has(id)) return true;
+      const m = /^(doclist|session)-(.+)$/.exec(id);
+      if (m) {
+        const sid = m[2];
+        if (hl.has(`session-${sid}`) || hl.has(`doclist-${sid}`)) return true;
+        // Project focus → every session/doclist under a highlighted project
+        const pid = sessionProject.get(sid);
+        if (pid && hl.has(`project-${pid}`)) return true;
+      }
+      const pm = /^project-(.+)$/.exec(id);
+      if (pm && hl.has(`project-${pm[1]}`)) return true;
+      return false;
+    };
+
     return edges
       .filter(edge => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target))
       .map(edge => {
-        // P-038 Phase 4 states: incident edges highlight (2.6px), the rest dim
-        if (!hl) return edge;
-        const incident = hl.has(edge.source) || hl.has(edge.target);
+        const incident = related(edge.source) || related(edge.target);
+        const baseStyle = { ...(edge.style || {}), opacity: 1 };
+        if (edge.target.startsWith('doclist-') || edge.source.startsWith('doclist-')) {
+          baseStyle.stroke = baseStyle.stroke || '#10b981';
+          baseStyle.strokeWidth = baseStyle.strokeWidth || 1.5;
+        }
         return incident
-          ? { ...edge, style: { ...edge.style, opacity: 1, strokeWidth: 2.6 } }
-          : { ...edge, style: { ...edge.style, opacity: 0.09 } };
+          ? {
+              ...edge,
+              style: {
+                ...baseStyle,
+                opacity: 1,
+                strokeWidth: Math.max(2.6, Number(baseStyle.strokeWidth) || 1.5),
+              },
+            }
+          : { ...edge, style: { ...baseStyle, opacity: 0.15 } };
       });
-  }, [edges, filteredNodes, highlightIds]);
+  }, [edges, filteredNodes, highlightIds, selectedNode, nodes]);
 
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
-    setSelectedDoc(null);
     setSelectedNode(node);
     // T-MSW-02: clicking a project BLOCK also locks the bridge focus so that
     // project's sessions open (same behavior as clicking it in the list).
@@ -1723,11 +1955,15 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       if (e.key !== 'Escape') return;
       setSelectedNode(prev => {
         if (prev) return null;
-        setSelectedDoc(prevDoc => {
-          if (prevDoc) return null;
+        onClose();
+        return prev;
+      });
+      // Close document viewer node first if open
+      setDocViewer(prev => {
+        if (prev) {
           onClose();
-          return prevDoc;
-        });
+          return null;
+        }
         return prev;
       });
     };
@@ -1822,6 +2058,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           nodes={filteredNodes}
           edges={filteredEdges}
           edgeTypes={edgeTypes}
+          noWheelClassName="rf-no-wheel"
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
@@ -2102,53 +2339,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           </div>
         )}
 
-        {/* Selected Document card — internal, works in every entry point */}
-        {selectedDoc && (
-          <div className="absolute top-4 right-4 w-80 max-w-[calc(100%-2rem)] bg-zinc-900 border border-pink-800 rounded-lg shadow-2xl p-4 z-10">
-            <div className="flex items-start justify-between mb-3">
-              <div>
-                <div className="text-xs text-pink-400 uppercase">Document</div>
-                <div className="text-sm font-semibold text-zinc-100 mt-1 line-clamp-2">
-                  {selectedDoc.doc.title}
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedDoc(null)}
-                className="p-1 hover:bg-zinc-800 rounded transition-colors"
-              >
-                <X className="w-4 h-4 text-zinc-400" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between text-zinc-400">
-                <span>Type:</span>
-                <span className="text-zinc-200">{selectedDoc.doc.doc_type}</span>
-              </div>
-              <div className="flex justify-between text-zinc-400">
-                <span>Session:</span>
-                <span className="text-zinc-200 font-mono">{selectedDoc.sessionId.slice(0, 12)}…</span>
-              </div>
-              <div className="text-xs text-zinc-500 mt-2">
-                Created: {formatDateOnly(selectedDoc.doc.created_at)}
-              </div>
-            </div>
-
-            <button
-              onClick={() =>
-                handleNavigateAway(() =>
-                  navRef.current.onNavigateToSession?.(
-                    selectedDoc.sessionId,
-                    selectedDoc.projectId
-                  )
-                )
-              }
-              className="w-full mt-4 px-3 py-2 bg-pink-600 hover:bg-pink-700 text-white rounded text-sm font-medium transition-colors"
-            >
-              Open Session
-            </button>
-          </div>
-        )}
+        {/* Document viewer node is the selection UI — no floating top-right card */}
 
         {/* P-044: shared timeline detail overlay (checkpoint / event nodes) */}
         {detailEvent && (

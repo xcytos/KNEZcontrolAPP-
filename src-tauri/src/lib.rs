@@ -538,6 +538,8 @@ pub fn run() {
             data_commands::orm_update_session_status,
             data_commands::orm_connect_postgres,
             data_commands::orm_list_documents,
+            data_commands::orm_get_document,
+            data_commands::orm_update_document,
             data_commands::orm_search_documents,
             data_commands::get_git_stats,
             data_commands::git_push,

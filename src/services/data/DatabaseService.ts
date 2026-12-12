@@ -90,10 +90,21 @@ export interface PostgresConnectionConfig {
   password: string;
 }
 
+export interface PostgresOperationError {
+  phase: 'connect' | 'list' | 'search' | 'not_connected';
+  message: string;
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+  at: string;
+}
+
 // PostgreSQL Service
 export class PostgresService {
   private static instance: PostgresService;
   private config: PostgresConnectionConfig | null = null;
+  private lastError: PostgresOperationError | null = null;
 
   private constructor() {}
 
@@ -104,8 +115,24 @@ export class PostgresService {
     return PostgresService.instance;
   }
 
+  private buildError(
+    phase: PostgresOperationError['phase'],
+    message: string,
+    cfg?: PostgresConnectionConfig | null
+  ): PostgresOperationError {
+    const source = cfg ?? this.config;
+    return {
+      phase,
+      message,
+      host: source?.host,
+      port: source?.port,
+      database: source?.database,
+      user: source?.user,
+      at: new Date().toISOString(),
+    };
+  }
+
   async connect(config: PostgresConnectionConfig): Promise<boolean> {
-    this.config = config;
     try {
       const response = await invoke<DatabaseResponse<string>>('orm_connect_postgres', {
         host: config.host,
@@ -115,23 +142,53 @@ export class PostgresService {
         password: config.password,
       });
       if (response.success) {
+        this.config = config;
+        this.lastError = null;
         return true;
-      } else {
-        console.error('[PostgresService] Connection failed:', response.error);
-        return false;
       }
+      this.config = null;
+      this.lastError = this.buildError(
+        'connect',
+        response.error || 'orm_connect_postgres returned success=false with no error message',
+        config
+      );
+      console.error('[PostgresService] Connection failed:', this.lastError);
+      return false;
     } catch (error) {
-      console.error('[PostgresService] Connection error:', error);
+      this.config = null;
+      const message =
+        error instanceof Error
+          ? `${error.name}: ${error.message}`
+          : String(error);
+      this.lastError = this.buildError('connect', message, config);
+      console.error('[PostgresService] Connection error:', this.lastError);
       return false;
     }
   }
 
-  async listDocuments(limit: number = 100): Promise<OrmDocument[]> {
-    if (!this.config) {
-      throw new Error('Not connected to PostgreSQL');
-    }
-    const cfg = this.config;
+  getLastError(): PostgresOperationError | null {
+    return this.lastError;
+  }
 
+  clearLastError(): void {
+    this.lastError = null;
+  }
+
+  private requireConfig(phase: PostgresOperationError['phase']): PostgresConnectionConfig {
+    if (!this.config) {
+      const err = this.buildError(
+        phase,
+        'Not connected to PostgreSQL — call connect() first (prior connect may have failed; see getLastError())',
+        null
+      );
+      this.lastError = err;
+      throw err;
+    }
+    return this.config;
+  }
+
+  async listDocuments(limit: number = 100): Promise<OrmDocument[]> {
+    const cfg = this.requireConfig('list');
     try {
       const response = await invoke<DatabaseResponse<OrmDocument[]>>('orm_list_documents', {
         host: cfg.host,
@@ -142,22 +199,32 @@ export class PostgresService {
         limit,
       });
       if (response.success && response.data) {
+        this.lastError = null;
         return response.data;
-      } else {
-        throw new Error(response.error || 'Failed to list documents');
       }
+      const err = this.buildError(
+        'list',
+        response.error || 'orm_list_documents returned success=false with no error message',
+        cfg
+      );
+      this.lastError = err;
+      throw err;
     } catch (error) {
-      console.error('[PostgresService] List documents error:', error);
-      throw error;
+      if (error && typeof error === 'object' && 'phase' in error) {
+        console.error('[PostgresService] List documents error:', error);
+        throw error;
+      }
+      const message =
+        error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      const err = this.buildError('list', message, cfg);
+      this.lastError = err;
+      console.error('[PostgresService] List documents error:', err);
+      throw err;
     }
   }
 
   async searchDocuments(query: string, limit: number = 50): Promise<OrmDocument[]> {
-    if (!this.config) {
-      throw new Error('Not connected to PostgreSQL');
-    }
-    const cfg = this.config;
-
+    const cfg = this.requireConfig('search');
     try {
       const response = await invoke<DatabaseResponse<OrmDocument[]>>('orm_search_documents', {
         host: cfg.host,
@@ -169,22 +236,116 @@ export class PostgresService {
         limit,
       });
       if (response.success && response.data) {
+        this.lastError = null;
         return response.data;
-      } else {
-        throw new Error(response.error || 'Failed to search documents');
       }
+      const err = this.buildError(
+        'search',
+        response.error || 'orm_search_documents returned success=false with no error message',
+        cfg
+      );
+      this.lastError = err;
+      throw err;
     } catch (error) {
-      console.error('[PostgresService] Search error:', error);
-      throw error;
+      if (error && typeof error === 'object' && 'phase' in error) {
+        console.error('[PostgresService] Search error:', error);
+        throw error;
+      }
+      const message =
+        error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      const err = this.buildError('search', message, cfg);
+      this.lastError = err;
+      console.error('[PostgresService] Search error:', err);
+      throw err;
     }
   }
 
-  async getDocument(_documentId: string): Promise<OrmDocument | null> {
-    throw new Error('Use searchDocuments for now — single document lookup via ORM not yet exposed');
+  async getDocument(documentId: string): Promise<OrmDocument | null> {
+    const cfg = this.requireConfig('search');
+    try {
+      const response = await invoke<DatabaseResponse<OrmDocument | null>>('orm_get_document', {
+        host: cfg.host,
+        port: cfg.port,
+        database: cfg.database,
+        user: cfg.user,
+        password: cfg.password,
+        documentId,
+      });
+      if (response.success) {
+        this.lastError = null;
+        return response.data ?? null;
+      }
+      const err = this.buildError(
+        'search',
+        response.error || 'orm_get_document returned success=false with no error message',
+        cfg
+      );
+      this.lastError = err;
+      throw err;
+    } catch (error) {
+      if (error && typeof error === 'object' && 'phase' in error) throw error;
+      const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      const err = this.buildError('search', message, cfg);
+      this.lastError = err;
+      throw err;
+    }
+  }
+
+  async updateDocument(
+    documentId: string,
+    patch: {
+      title?: string;
+      doc_type?: string;
+      slug?: string;
+      category?: string;
+      purpose?: string;
+      project_name?: string;
+      tags?: string[];
+    }
+  ): Promise<OrmDocument> {
+    const cfg = this.requireConfig('search');
+    try {
+      const response = await invoke<DatabaseResponse<OrmDocument>>('orm_update_document', {
+        host: cfg.host,
+        port: cfg.port,
+        database: cfg.database,
+        user: cfg.user,
+        password: cfg.password,
+        documentId,
+        title: patch.title ?? null,
+        docType: patch.doc_type ?? null,
+        slug: patch.slug ?? null,
+        category: patch.category ?? null,
+        purpose: patch.purpose ?? null,
+        projectName: patch.project_name ?? null,
+        tags: patch.tags ?? null,
+      });
+      if (response.success && response.data) {
+        this.lastError = null;
+        return response.data;
+      }
+      const err = this.buildError(
+        'search',
+        response.error || 'orm_update_document returned success=false with no error message',
+        cfg
+      );
+      this.lastError = err;
+      throw err;
+    } catch (error) {
+      if (error && typeof error === 'object' && 'phase' in error) throw error;
+      const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      const err = this.buildError('search', message, cfg);
+      this.lastError = err;
+      throw err;
+    }
   }
 
   isConnected(): boolean {
     return this.config !== null;
+  }
+
+  getConnectionInfo(): PostgresConnectionConfig | null {
+    return this.config;
   }
 }
 

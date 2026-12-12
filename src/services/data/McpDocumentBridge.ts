@@ -6,6 +6,7 @@
  */
 
 import { postgresService } from './DatabaseService';
+import { ensurePostgresConnection, DEFAULT_CONFIG } from './PostgresConnectionManager';
 
 export interface McpDocument {
   document_id: string;
@@ -59,31 +60,25 @@ export class McpDocumentBridge {
   async listAllDocuments(): Promise<McpDocument[]> {
     try {
       console.log('[McpDocumentBridge] Fetching all documents via PostgreSQL...');
-      
-      // Use the existing Tauri PostgreSQL connection
+
       if (!postgresService.isConnected()) {
         console.warn('[McpDocumentBridge] PostgreSQL not connected, attempting connection...');
-        const connected = await postgresService.connect({
-          host: 'db.sspsljqdhesqezrmspcj.supabase.co',
-          port: 5432,
-          database: 'postgres',
-          user: 'postgres',
-          password: 'TAQWIN!@#777',
-        });
-        
+        const connected = await ensurePostgresConnection(DEFAULT_CONFIG);
+
         if (!connected) {
-          console.error('[McpDocumentBridge] PostgreSQL connection failed');
-          return [];
+          const last = postgresService.getLastError();
+          console.error('[McpDocumentBridge] PostgreSQL connection failed:', last);
+          throw last ?? new Error('PostgreSQL connection failed (no error detail)');
         }
       }
 
       const docs = await postgresService.listDocuments(1000);
       console.log(`[McpDocumentBridge] Loaded ${docs.length} documents`);
-      
+
       return docs.map(this.normalizeDocument);
     } catch (error) {
       console.error('[McpDocumentBridge] Error loading documents:', error);
-      return [];
+      throw error;
     }
   }
 

@@ -80,10 +80,12 @@ export function obstaclePath(
 }
 
 export const ObstacleAwareEdge = memo((props: EdgeProps) => {
-  const { sourceX, sourceY, targetX, targetY, source, target, data } = props;
+  const { sourceX, sourceY, targetX, targetY, source, target, data, style } = props;
   const obstacles = (data as ObstacleEdgeData | undefined)?.obstacles ?? [];
   const path = obstaclePath(sourceX, sourceY, targetX, targetY, obstacles, [source, target]);
-  return <BaseEdge {...props} path={path} />;
+  // Pass style explicitly — BaseEdge must receive stroke/opacity so doclist
+  // edges never fall back to the default dark grey path.
+  return <BaseEdge {...props} path={path} style={{ opacity: 1, ...style }} />;
 });
 
 ObstacleAwareEdge.displayName = 'ObstacleAwareEdge';

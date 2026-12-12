@@ -5,9 +5,10 @@ interface RecordDetailPanelProps {
   record: any;
   tableName: string;
   onClose: () => void;
+  onEdit?: () => void;
 }
 
-export const RecordDetailPanel: React.FC<RecordDetailPanelProps> = ({ record, tableName, onClose }) => {
+export const RecordDetailPanel: React.FC<RecordDetailPanelProps> = ({ record, tableName, onClose, onEdit }) => {
   const [copied, setCopied] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['main']));
 
@@ -118,6 +119,15 @@ export const RecordDetailPanel: React.FC<RecordDetailPanelProps> = ({ record, ta
       <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/80">
         <h3 className="font-semibold text-zinc-200">Record Details</h3>
         <div className="flex items-center gap-2">
+          {onEdit && (
+            <button
+              onClick={onEdit}
+              className="px-2 py-1 bg-blue-900/40 hover:bg-blue-900/60 border border-blue-800 rounded text-xs text-blue-200 transition-colors flex items-center gap-1"
+              title="Edit document"
+            >
+              Edit
+            </button>
+          )}
           <button
             onClick={handleCopy}
             className="p-1.5 hover:bg-zinc-800 rounded transition-colors"

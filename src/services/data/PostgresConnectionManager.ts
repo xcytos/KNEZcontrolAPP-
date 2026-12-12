@@ -14,19 +14,23 @@ export interface PostgresConfig {
   password: string;
 }
 
-// Default Supabase configuration
-const DEFAULT_CONFIG: PostgresConfig = {
+// Default Supabase configuration.
+// Password MUST stay RAW — Rust `encode_url_component` percent-encodes at URL build time.
+// Pre-encoding here causes double-encoding (%2521...) and auth failure (T-004).
+// Port 6543 = Supabase dedicated pooler (matches TAQWIN document_manager env).
+export const DEFAULT_CONFIG: PostgresConfig = {
   host: 'db.sspsljqdhesqezrmspcj.supabase.co',
-  port: 5432,
+  port: 6543,
   database: 'postgres',
   user: 'postgres',
-  password: 'TAQWIN%21%40%23777',
+  password: 'TAQWIN!@#777',
 };
 
 /**
  * Initialize PostgreSQL connection if not already connected
  * @param config Optional custom configuration (defaults to Supabase)
  * @returns Promise<boolean> - true if connected, false otherwise
+ * On failure, read postgresService.getLastError() for the debuggable error.
  */
 export async function ensurePostgresConnection(
   config: PostgresConfig = DEFAULT_CONFIG
@@ -45,7 +49,10 @@ export async function ensurePostgresConnection(
       console.log('[PostgresConnectionManager] Connection established successfully');
       return true;
     } else {
-      console.warn('[PostgresConnectionManager] Connection failed');
+      console.warn(
+        '[PostgresConnectionManager] Connection failed:',
+        postgresService.getLastError()
+      );
       return false;
     }
   } catch (error) {
