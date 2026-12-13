@@ -22,14 +22,20 @@ interface SessionEvolutionChartProps {
   sessionEnd: string;
   sessionId?: string;
   onOpenFullView?: () => void;
+  /** P-052.3.2: stat-dot navigation — scroll to the k-th row of a stat type
+   *  (index is 0-based; nonce changes re-trigger the scroll). */
+  scrollTo?: { type: string; index: number; nonce: number } | null;
 }
 
 export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
   timeline,
   sessionId,
   onOpenFullView,
+  scrollTo,
 }) => {
   const [selectedEvent, setSelectedEvent] = useState<TimelineEvent | null>(null);
+  // P-052.3.2: scroll container for stat-dot jumps
+  const scrollRef = React.useRef<HTMLDivElement>(null);
 
   // Auto-expand when event is selected - for ALL event types
   useEffect(() => {
@@ -75,6 +81,35 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
     return colorMap[colors.bg] || 'border-blue-500 shadow-lg shadow-blue-500/20';
   };
 
+  // P-052.3.2: per-type ordinals stamped on each row as data-ord-* attributes
+  // (space-separated word lists so a checkpoint row can carry many memory
+  // indices — matched with CSS ~= selectors). Counters reset every render.
+  const ord: Record<string, number> = {
+    checkpoints: 0, events: 0, decisions: 0, files: 0, documents: 0, prompts: 0, memories: 0,
+  };
+  const statOrdinalFor = (type: string): string | null => {
+    switch (type) {
+      case 'checkpoint': return 'checkpoints';
+      case 'event':
+      case 'dev_event': return 'events';
+      case 'decision': return 'decisions';
+      case 'file': return 'files';
+      case 'document': return 'documents';
+      case 'prompt': return 'prompts';
+      default: return null;
+    }
+  };
+
+  // P-052.3.2: jump to the k-th row of the requested stat type
+  useEffect(() => {
+    if (!scrollTo || !scrollRef.current) return;
+    const sel = `[data-ord-${scrollTo.type}~="${scrollTo.index}"]`;
+    const el = scrollRef.current.querySelector(sel) as HTMLElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [scrollTo]);
+
   // P-044: getEventColor / getEventIcon / formatTime now live in the shared
   // TimelineEventDetail module (reused by the relationship graph).
 
@@ -106,7 +141,7 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
       </div>
 
       {/* Vertical Timeline - Main Content */}
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
         {sortedTimeline.length === 0 ? (
           <div className="flex items-center justify-center h-full">
             <div className="text-center text-zinc-400">
@@ -171,10 +206,29 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
 
                 const fileCount = getFileCount();
 
+                // P-052.3.2: stamp this row with its per-type stat ordinals
+                // (space-separated list — a checkpoint row carries every
+                // memory index it holds, matched via CSS ~= selectors)
+                const rowOrd: Record<string, string> = {};
+                const statKey = statOrdinalFor(event.type);
+                if (statKey) {
+                  rowOrd[`data-ord-${statKey}`] = String(ord[statKey]);
+                  ord[statKey] += 1;
+                }
+                if (event.type === 'checkpoint' && memCount > 0) {
+                  const memStart = ord.memories;
+                  ord.memories += memCount;
+                  rowOrd['data-ord-memories'] = Array.from(
+                    { length: memCount },
+                    (_, m) => memStart + m,
+                  ).join(' ');
+                }
+
                 return (
                   <div
                     key={`${event.type}-${idx}`}
                     className="relative pl-20"
+                    {...rowOrd}
                   >
                     {/* Timeline Dot */}
                     <div className="absolute left-0 top-0 flex items-center gap-4">

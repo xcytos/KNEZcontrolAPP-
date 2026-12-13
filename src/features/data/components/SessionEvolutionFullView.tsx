@@ -46,6 +46,18 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
   // P-031.2.3: session-view left panel starts COLLAPSED — the w-12 rail shows
   // the 6 stats + prompt states; expand via the chevron.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  // P-052.3.2: stat-dot navigation — jump the timeline to the k-th item of a stat
+  const [statScroll, setStatScroll] = useState<{ type: string; index: number; nonce: number } | null>(null);
+  const handleStatDotClick = useCallback((type: string, index: number) => {
+    // Ensure the target rows exist: timeline view + that stat's filter on.
+    const filterKey =
+      type === 'memories' ? 'checkpoints'
+      : type === 'events' ? 'events'
+      : type;
+    setFilters(prev => ({ ...prev, [filterKey]: true }));
+    setActiveView('timeline');
+    setStatScroll({ type, index, nonce: Date.now() });
+  }, []);
   // P-031.2.3: prompt-based states (total prompts, cycle x/5, phase) for the
   // collapsed rail — loaded from sessions.session_state via prompt tracker.
   const [promptSummary, setPromptSummary] = useState<{ total: number; cycle: number; phase?: string } | null>(null);
@@ -450,6 +462,26 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
       });
   }, [sessionData]);
 
+  // P-051: prompts as first-class relationship-graph nodes — a primary
+  // evolution-lens element (actionable/quality signal of session activity).
+  // Each becomes a flexible teal rectangle anchored to its checkpoint.
+  const graphPrompts = useMemo(() => {
+    const tl = sessionData?.timeline || [];
+    return tl
+      .filter(t => t.type === 'prompt')
+      .map((t, i) => {
+        const d: any = t.data || {};
+        const num =
+          d.prompt_number != null ? `P${String(d.prompt_number).padStart(3, '0')}` : 'Prompt';
+        return {
+          id: `prompt-${d.prompt_id ?? i}`,
+          timestamp: t.timestamp,
+          title: num,
+          data: d,
+        };
+      });
+  }, [sessionData]);
+
   // ── P-044: header → top Toolbar (embedded hosts) ─────────────────────
   // The full-view header (view tabs / Show filters / Export / Close)
   // publishes into FullViewerContext.toolbarExtras while THIS instance's
@@ -507,6 +539,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(prev => !prev)}
         promptSummary={promptSummary}
+        onStatDotClick={handleStatDotClick}
       />
 
       {/* Main Content Area */}
@@ -559,6 +592,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   timeline={filteredTimeline}
                   sessionStart={sessionData.session.created_at}
                   sessionEnd={sessionData.session.updated_at}
+                  scrollTo={statScroll}
                 />
               )}
 
@@ -569,6 +603,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   viewerSessionId={sessionId}
                   checkpoints={sessionData.checkpoints}
                   graphEvents={graphEvents}
+                  graphPrompts={graphPrompts}
+                  cycleStats={promptSummary}
                   projects={sessionData.session.project_id ? [{
                     project_id: sessionData.session.project_id,
                     project_name: sessionData.session.project_name || sessionData.session.project_id,

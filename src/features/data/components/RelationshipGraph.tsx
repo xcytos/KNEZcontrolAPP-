@@ -12,15 +12,17 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import type { ReactFlowInstance } from 'reactflow';
-import { X, Network, GitBranch, Share2, Layers, Hexagon, LocateFixed } from 'lucide-react';
+import { X, Network, GitBranch, Share2, Layers, Hexagon, LocateFixed, RefreshCw, Activity } from 'lucide-react';
 import { Project, SessionListItem } from '../../../services/data/TaqwinDataService';
 import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
 import { SessionNode } from './nodes/SessionNode';
 import { SessionDocumentsNode } from './nodes/SessionDocumentsNode';
+import { ProjectDocumentsNode } from './nodes/ProjectDocumentsNode';
 import { DocumentViewerNode, DOCLIST_VIEWER_W, DOCLIST_VIEWER_H } from './nodes/DocumentViewerNode';
 import { CheckpointNode } from './nodes/CheckpointNode';
 import { EventNode } from './nodes/EventNode';
+import { PromptNode } from './nodes/PromptNode';
 import { ObstacleAwareEdge } from './edges/ObstacleAwareEdge';
 import { resolveCollisionsAABB, evaluateGeometricAudit } from './layout/collisionSolver';
 import type { Rect } from './layout/collisionSolver';
@@ -79,6 +81,11 @@ interface RelationshipGraphProps {
   /** P-031.2: timeline events ({id, timestamp, title}) that connect to the
    *  first checkpoint at-or-after their timestamp (else the last one). */
   graphEvents?: { id: string; timestamp: string; title: string; type?: string; data?: any }[];
+  /** P-051: prompts as first-class graph nodes — flexible teal rectangles
+   *  anchored to the checkpoint they were processed before (dashed teal edge). */
+  graphPrompts?: { id: string; timestamp: string; title?: string; data?: any }[];
+  /** P-052.3: floating cycle-stats HUD on the canvas. */
+  cycleStats?: { total: number; cycle: number; phase?: string } | null;
   /** P-033.3: session-viewer mode — render ONLY this session (no project
    *  block, no sibling sessions) anchored to its checkpoint chain. */
   viewerSessionId?: string;
@@ -101,9 +108,11 @@ const nodeTypes = {
   project: ProjectNode,
   session: SessionNode,
   doclist: SessionDocumentsNode,
+  projectdoclist: ProjectDocumentsNode,
   docviewer: DocumentViewerNode,
   checkpoint: CheckpointNode,
   event: EventNode,
+  prompt: PromptNode,
 };
 
 // P-038 Phase 4: obstacle-aware router for EVERY edge (module scope = stable)
@@ -118,6 +127,27 @@ const engineIcon = (id: EngineId) => {
   if (id === 'cluster') return <Layers className={cls} />;
   return <Hexagon className={cls} />;
 };
+
+// P-052.3: one row of the floating cycle-stats card (module scope — stable)
+const StatRow = ({
+  icon: Icon,
+  label,
+  value,
+  color,
+}: {
+  icon: React.ElementType;
+  label: string;
+  value: string | number;
+  color: string;
+}) => (
+  <div className="flex items-center justify-between text-[10px] gap-2">
+    <span className="text-zinc-400 flex items-center gap-1.5 truncate">
+      <Icon className={`w-3 h-3 flex-shrink-0 ${color}`} />
+      {label}
+    </span>
+    <span className={`${color} font-mono flex-shrink-0`}>{value}</span>
+  </div>
+);
 
 // True rendered node dimensions (must match nodes/*.tsx widths)
 // T-GAP-01: heights updated after T-TEXT-01 enlarged the typography — the old
@@ -146,6 +176,27 @@ const DOCLIST_MORE_H = 22; // +/− expand toggle row
 const DOCLIST_PAD = 10;
 const DOCLIST_MAX_ROWS = 4;
 
+// ── P-051: prompt blocks — flexible rectangles ─────────────────────────
+// Fixed width for layout math; HEIGHT flows from the wrapped text so long
+// prompts/words never clip (break-all in PromptNode). The card shows a
+// bounded preview; the FULL raw text opens in the detail overlay.
+export const PROMPT_W = 240;
+export const PROMPT_MIN_H = 58;
+const PROMPT_PREVIEW_CHARS = 240;
+const PROMPT_CHARS_PER_LINE = 38; // ~11px font inside 220px of content width
+
+/** Normalized single-line preview shown on the card (bounded, never trimmed mid-word). */
+export const promptPreview = (text: unknown): string => {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > PROMPT_PREVIEW_CHARS ? `${t.slice(0, PROMPT_PREVIEW_CHARS)}…` : t;
+};
+
+/** Estimated RENDERED height for a prompt text — must match PromptNode.tsx. */
+export const estimatePromptHeight = (text: unknown): number => {
+  const lines = Math.max(1, Math.ceil(String(text ?? '').length / PROMPT_CHARS_PER_LINE));
+  return Math.max(PROMPT_MIN_H, 36 + lines * 14);
+};
+
 const estimateDocListHeight = (docCount: number, expanded = false): number => {
   if (docCount <= 0) return 0;
   const showAll = expanded || docCount <= DOCLIST_MAX_ROWS;
@@ -161,6 +212,9 @@ const nodeSize = (n: Node): { w: number; h: number } => {
   if (n.type === 'docviewer') return { w: DOCLIST_VIEWER_W, h: DOCLIST_VIEWER_H };
   if (n.type === 'checkpoint') return { w: 200, h: 110 };
   if (n.type === 'event') return { w: 170, h: 64 };
+  // P-051: prompt blocks flex their height with the text (width fixed)
+  if (n.type === 'prompt') return { w: PROMPT_W, h: estimatePromptHeight(n.data?.text) };
+  // projectdoclist shares doclist geometry
   const docs = (n.data?.documents as unknown[]) || [];
   const expanded = !!n.data?.expanded;
   return {
@@ -209,6 +263,8 @@ const markLatestNodes = (nodes: Node[]): Node[] => {
   let cpT = -Infinity;
   let evId: string | null = null;
   let evT = -Infinity;
+  let prId: string | null = null;
+  let prT = -Infinity;
   for (const n of nodes) {
     if (n.type === 'checkpoint') {
       const t = new Date(n.data?.checkpoint?.created_at || 0).getTime();
@@ -222,11 +278,20 @@ const markLatestNodes = (nodes: Node[]): Node[] => {
         evT = t;
         evId = n.id;
       }
+    } else if (n.type === 'prompt') {
+      // P-051: newest prompt also gets the breathing glow
+      const t = new Date(n.data?.timestamp || 0).getTime();
+      if (Number.isFinite(t) && t >= prT) {
+        prT = t;
+        prId = n.id;
+      }
     }
   }
-  if (!cpId && !evId) return nodes;
+  if (!cpId && !evId && !prId) return nodes;
   return nodes.map(n =>
-    n.id === cpId || n.id === evId ? { ...n, data: { ...n.data, latest: true } } : n,
+    n.id === cpId || n.id === evId || n.id === prId
+      ? { ...n, data: { ...n.data, latest: true } }
+      : n,
   );
 };
 
@@ -255,6 +320,7 @@ export const buildCheckpointBlocks = (
   graphEvents: { id: string; timestamp: string; title: string; type?: string; data?: any }[],
   baseNodes: Node[],
   placement: CpPlacement,
+  graphPrompts: { id: string; timestamp: string; title?: string; data?: any }[] = [],
 ): { nodes: Node[]; edges: Edge[] } => {
   const cps = [...checkpoints].sort(
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
@@ -281,9 +347,10 @@ export const buildCheckpointBlocks = (
   const CP_W = 200, CP_H = 110, EV_W = 170, EV_H = 64;
 
   // Group events under the checkpoint they happened before
-  const groups: { cpId: string; events: typeof graphEvents }[] = cps.map(cp => ({
+  const groups: { cpId: string; events: typeof graphEvents; prompts: typeof graphPrompts }[] = cps.map(cp => ({
     cpId: `cp-${cp.checkpoint_id}`,
     events: [],
+    prompts: [],
   }));
   const evSorted = [...graphEvents].sort(
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
@@ -294,6 +361,78 @@ export const buildCheckpointBlocks = (
     if (idx === -1) idx = cps.length - 1; // after the last checkpoint -> last cp
     if (idx < 0) continue;
     groups[idx].events.push(ev);
+  }
+  // P-051: prompts anchor with the SAME rule (first cp at-or-after timestamp)
+  const prSorted = [...graphPrompts].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+  for (const pr of prSorted) {
+    const t = new Date(pr.timestamp).getTime();
+    let idx = cps.findIndex(cp => new Date(cp.created_at).getTime() >= t);
+    if (idx === -1) idx = cps.length - 1;
+    if (idx < 0) continue;
+    groups[idx].prompts.push(pr);
+  }
+
+  // P-051: prompt block factory — flexible teal rectangle (height from text)
+  const prNodes: Node[] = [];
+  const prEdges: Edge[] = [];
+  const promptText = (p: (typeof graphPrompts)[number]) =>
+    promptPreview(p.data?.raw_text ?? p.data?.title ?? p.title);
+  const promptH = (p: (typeof graphPrompts)[number]) => estimatePromptHeight(promptText(p));
+  const pushPrompt = (p: (typeof graphPrompts)[number], x: number, y: number, cpId: string) => {
+    prNodes.push({
+      id: p.id,
+      type: 'prompt',
+      position: { x, y },
+      data: {
+        title: p.title || 'Prompt',
+        text: promptText(p),
+        timestamp: p.timestamp,
+        promptData: p.data,
+      },
+    } as Node);
+    prEdges.push({
+      id: `edge-${p.id}-${cpId}`,
+      source: p.id,
+      target: cpId,
+      type: 'straight',
+      // P-051 color table: teal dash — distinct from orange event dashes
+      style: { stroke: '#14b8a6', strokeDasharray: '3 4', strokeWidth: 1.4 },
+    });
+  };
+
+  // P-052.1: the OVERALL spine — session -> P1 -> P2 -> ... -> PN. Each
+  // prompt segment ends where the NEXT prompt arrives; its events hang off
+  // the checkpoint the prompt anchored to (checkpoint -> docs/dev events).
+  const spineEdges: Edge[] = [];
+  const flatPrompts = groups
+    .flatMap(g => g.prompts)
+    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  if (flatPrompts.length > 0) {
+    flatPrompts.slice(1).forEach((p, i) => {
+      spineEdges.push({
+        id: `edge-prompt-spine-${i}`,
+        source: flatPrompts[i].id,
+        target: p.id,
+        type: 'straight',
+        style: { stroke: '#14b8a6', strokeWidth: 1.8 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: '#14b8a6', width: 16, height: 16 },
+      });
+    });
+    // Entry: session -> first prompt (the spine's root)
+    baseNodes
+      .filter(n => n.type === 'session')
+      .forEach(n => {
+        spineEdges.push({
+          id: `edge-${n.id}-prompt-spine`,
+          source: n.id,
+          target: flatPrompts[0].id,
+          type: 'straight',
+          style: { stroke: '#14b8a6', strokeWidth: 1.8 },
+          markerEnd: { type: MarkerType.ArrowClosed, color: '#14b8a6', width: 16, height: 16 },
+        });
+      });
   }
 
   const makeCpNode = (cp: any, i: number, x: number, y: number): Node => {
@@ -359,7 +498,20 @@ export const buildCheckpointBlocks = (
         });
       });
 
-      cursorY += Math.max(CP_H, stackH) + 48;
+      // P-051: prompts stack in a LEFT column beside the checkpoint —
+      // heights flow from the text; the chain advances by the tallest column.
+      const prsV = groups[i].prompts;
+      let prStackH = 0;
+      if (prsV.length) {
+        prStackH = prsV.reduce((s, p) => s + promptH(p), 0) + (prsV.length - 1) * 16;
+        let prY = cpY;
+        prsV.forEach(p => {
+          pushPrompt(p, cpX - PROMPT_W - 72, prY, groups[i].cpId);
+          prY += promptH(p) + 16;
+        });
+      }
+
+      cursorY += Math.max(CP_H, stackH, prStackH) + 48;
     });
   } else if (placement === 'spiral') {
     // P-035.2 SPIDER: ascending outward golden-angle spiral (2.2) — each
@@ -405,6 +557,23 @@ export const buildCheckpointBlocks = (
           style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
         });
       });
+
+      // P-051: prompts on an OUTER ring — half-step angle offset so they
+      // interleave between the event spokes instead of stacking on them.
+      const prsS = g.prompts;
+      if (prsS.length) {
+        const prR = evR + 150 + Math.ceil((prsS.length * 300) / (2 * Math.PI));
+        prsS.forEach((p, k) => {
+          const a =
+            center.angle +
+            Math.PI +
+            Math.PI / Math.max(prsS.length, 1) +
+            (prsS.length > 1 ? (k * 2 * Math.PI) / prsS.length : 0);
+          const r = prR + (k % 2) * 40;
+          const h = promptH(p);
+          pushPrompt(p, center.x + Math.cos(a) * r - PROMPT_W / 2, center.y + Math.sin(a) * r - h / 2, g.cpId);
+        });
+      }
     });
   } else {
     // P-038 Phase 3d — reference placeCheckpointsLane: a straight telemetry
@@ -460,6 +629,20 @@ export const buildCheckpointBlocks = (
             style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
           });
         });
+
+        // P-051: prompts stack LEFT of the checkpoint (variable heights,
+        // centered on the checkpoint row)
+        const prsR = groups[i].prompts;
+        if (prsR.length) {
+          const prGap = 16;
+          const prTotal = prsR.reduce((s, p) => s + promptH(p), 0) + (prsR.length - 1) * prGap;
+          let prY = ccy - prTotal / 2;
+          const prX = cpX - PROMPT_W - 72;
+          prsR.forEach(p => {
+            pushPrompt(p, prX, prY, groups[i].cpId);
+            prY += promptH(p) + prGap;
+          });
+        }
       });
     } else {
       // lane-bottom: horizontal lane under the bbox, events stacked below
@@ -488,6 +671,19 @@ export const buildCheckpointBlocks = (
             style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
           });
         });
+
+        // P-051: prompts stack ABOVE the checkpoint (grow upward from the lane)
+        const prsB = groups[i].prompts;
+        if (prsB.length) {
+          const prGap = 16;
+          const prTotal = prsB.reduce((s, p) => s + promptH(p), 0) + (prsB.length - 1) * prGap;
+          let prY = laneTop - prTotal - 48;
+          const prX = cpX + (CP_W - PROMPT_W) / 2;
+          prsB.forEach(p => {
+            pushPrompt(p, prX, prY, groups[i].cpId);
+            prY += promptH(p) + prGap;
+          });
+        }
       });
     }
   }
@@ -515,8 +711,11 @@ export const buildCheckpointBlocks = (
       markerEnd: { type: MarkerType.ArrowClosed, color: '#f59e0b', width: 16, height: 16 },
     }));
 
-  const nodes = [...baseNodes, ...cpNodes, ...evNodes];
-  const edges = attachEdgeHandles([...anchorEdges, ...chainEdges, ...evEdges], nodes);
+  const nodes = [...baseNodes, ...cpNodes, ...evNodes, ...prNodes];
+  const edges = attachEdgeHandles(
+    [...anchorEdges, ...chainEdges, ...evEdges, ...prEdges, ...spineEdges],
+    nodes,
+  );
   return { nodes, edges };
 };
 
@@ -540,6 +739,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   onNavigateToDocument,
   checkpoints,
   graphEvents,
+  graphPrompts,
+  cycleStats,
   viewerSessionId,
   onExternalControls,
 }) => {
@@ -547,6 +748,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [showProjects, setShowProjects] = usePersistedState('knez.graph.showProjects', true);
   const [showSessions, setShowSessions] = usePersistedState('knez.graph.showSessions', true);
   const [showDocuments, setShowDocuments] = usePersistedState('knez.graph.showDocuments', false);
+  // P-051: prompts are a PRIMARY evolution-lens element — visible by default
+  const [showPrompts, setShowPrompts] = usePersistedState('knez.graph.showPrompts', true);
   const [orphanFilter, setOrphanFilter] = usePersistedState<'none' | 'sessions' | 'documents'>('knez.graph.orphanFilter', 'none');
   const [searchQuery, setSearchQuery] = useState('');
   // T-LAY-01 / P-038 Phase 3d: layout engine — org-chart tree, radial spider,
@@ -572,6 +775,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [detailEvent, setDetailEvent] = useState<TimelineEvent | null>(null);
   // P-050: nodes glowing as the "current location" after Locate is pressed
   const [locateIds, setLocateIds] = useState<string[]>([]);
+  // P-052.3: floating cycle-stats HUD popover
+  const [cycleStatsOpen, setCycleStatsOpen] = useState(false);
 
   // Keep latest navigation callbacks in a ref so the expensive layout memo
   // depends ONLY on data (+ document visibility), never on inline closures.
@@ -630,6 +835,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     // Precomputed lookup maps — O(1) access instead of O(N) filters inside recursion
     const sessionsByProject = new Map<string, SessionListItem[]>();
     const docsBySession = new Map<string, Document[]>();
+    // Project-level global knowledge records: project_id OR project_name (DA005 drift)
+    const docsByProject = new Map<string, Document[]>();
     allSessions.forEach(s => {
       const pid = s.project_id || '';
       const list = sessionsByProject.get(pid) || [];
@@ -641,7 +848,26 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       const list = docsBySession.get(sid) || [];
       list.push(d);
       docsBySession.set(sid, list);
+
+      const pkeys: string[] = [];
+      if (d.project_id) pkeys.push(d.project_id);
+      if (d.project_name) pkeys.push(d.project_name);
+      for (const pk of pkeys) {
+        const plist = docsByProject.get(pk) || [];
+        if (!plist.find(x => x.document_id === d.document_id)) {
+          plist.push(d);
+        }
+        docsByProject.set(pk, plist);
+      }
     });
+
+    const projectDocsFor = (projectId: string, projectName?: string): Document[] => {
+      const a = docsByProject.get(projectId) || [];
+      const b = projectName ? docsByProject.get(projectName) || [] : [];
+      if (b.length === 0) return a;
+      const seen = new Set(a.map(x => x.document_id));
+      return [...a, ...b.filter(x => !seen.has(x.document_id))];
+    };
 
     const orphanSessionIds = (sessionsByProject.get('') || []).map(s => s.session_id || s.id);
     const orphanDocumentIds = (docsBySession.get('') || []).map(d => d.document_id);
@@ -677,16 +903,20 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         const cols = Math.min(sessionCount, SESSIONS_PER_ROW);
         sessionAreaWidth = cols * sessionCellW + (cols - 1) * SESSION_ROW_GAP;
       }
+      const pdocW =
+        showDocuments && projectDocsFor(project.project_id, project.project_name).length > 0
+          ? DOCLIST_W
+          : 0;
 
       const children = project.children || [];
       if (children.length === 0) {
-        return Math.max(PROJECT_W, sessionAreaWidth);
+        return Math.max(PROJECT_W, pdocW, sessionAreaWidth);
       }
       const childrenWidth = children.reduce(
         (total, child, i) => total + calculateSubtreeWidth(child) + (i > 0 ? SIBLING_GAP : 0),
         0
       );
-      return Math.max(PROJECT_W, sessionAreaWidth, childrenWidth);
+      return Math.max(PROJECT_W, pdocW, sessionAreaWidth, childrenWidth);
     };
 
     const getProjectSessions = (projectId: string): SessionListItem[] =>
@@ -723,13 +953,59 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         },
       });
 
-      let deepestY = y + PROJECT_H;
+      // --- PROJECT DOCS: global knowledge shelf (project-level records) ---
+      let sessionsTop = y + PROJECT_H + LEVEL_GAP;
+      const projectDocs = showDocuments
+        ? projectDocsFor(projectId, project.project_name)
+        : [];
+      if (projectDocs.length > 0) {
+        const pKey = `p:${projectId}`;
+        const isExpanded = expandedDocLists.has(pKey);
+        const listH = estimateDocListHeight(projectDocs.length, isExpanded);
+        const pdx = nodeX + (PROJECT_W - DOCLIST_W) / 2;
+        const pdy = y + PROJECT_H + 8;
+        nodes.push({
+          id: `pdoclist-${projectId}`,
+          type: 'projectdoclist',
+          position: { x: pdx, y: pdy },
+          data: {
+            documents: projectDocs,
+            expanded: isExpanded,
+            matched: false,
+            projectId,
+            onToggleExpand: () => toggleDocListExpand(pKey),
+            onOpenDocument: (docId: string) => {
+              const doc = projectDocs.find(d => d.document_id === docId);
+              if (doc) {
+                setDocViewer({
+                  doc,
+                  sessionId: doc.session_id || '',
+                  projectId,
+                });
+                navRef.current.onNavigateToDocument?.(docId);
+              }
+            },
+          },
+        });
+        edges.push({
+          id: `edge-project-${projectId}-pdoclist`,
+          source: `project-${projectId}`,
+          target: `pdoclist-${projectId}`,
+          type: 'step',
+          animated: false,
+          // violet dashed = project-level global records (vs emerald session DOCS)
+          style: { stroke: '#c084fc', strokeWidth: 1.5, strokeDasharray: '6 4' },
+        });
+        sessionsTop = pdy + listH + LEVEL_GAP;
+      }
+
+      let deepestY = sessionsTop - LEVEL_GAP;
 
       // --- Sessions wrapped into rows of max 3, org-chart style ---
       // Edge sessions of each row carry their doc-list box on their SIDE
       // (left col -> left side, right col -> right side, middle -> below).
       if (projectSessions.length > 0) {
-        const firstRowY = y + PROJECT_H + LEVEL_GAP;
+        const firstRowY = sessionsTop;
         let rowTopY = firstRowY;
 
         for (let s = 0; s < projectSessions.length; s += SESSIONS_PER_ROW) {
@@ -919,6 +1195,47 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
       let blockRight = x + PROJECT_W;
       let blockBottom = y + PROJECT_H;
+
+      // --- PROJECT DOCS under the project card (horizontal layout) ---
+      const hProjectDocs = showDocuments
+        ? projectDocsFor(projectId, project.project_name)
+        : [];
+      if (hProjectDocs.length > 0) {
+        const pKey = `p:${projectId}`;
+        const isExpanded = expandedDocLists.has(pKey);
+        const listH = estimateDocListHeight(hProjectDocs.length, isExpanded);
+        const pdx = x + (PROJECT_W - DOCLIST_W) / 2;
+        const pdy = y + PROJECT_H + 8;
+        nodes.push({
+          id: `pdoclist-${projectId}`,
+          type: 'projectdoclist',
+          position: { x: pdx, y: pdy },
+          data: {
+            documents: hProjectDocs,
+            expanded: isExpanded,
+            matched: false,
+            projectId,
+            onToggleExpand: () => toggleDocListExpand(pKey),
+            onOpenDocument: (docId: string) => {
+              const doc = hProjectDocs.find(d => d.document_id === docId);
+              if (doc) {
+                setDocViewer({ doc, sessionId: doc.session_id || '', projectId });
+                navRef.current.onNavigateToDocument?.(docId);
+              }
+            },
+          },
+        });
+        edges.push({
+          id: `edge-project-${projectId}-pdoclist`,
+          source: `project-${projectId}`,
+          target: `pdoclist-${projectId}`,
+          type: 'step',
+          animated: false,
+          style: { stroke: '#c084fc', strokeWidth: 1.5, strokeDasharray: '6 4' },
+        });
+        blockBottom = Math.max(blockBottom, pdy + listH);
+        blockRight = Math.max(blockRight, pdx + DOCLIST_W);
+      }
 
       if (projectSessions.length > 0) {
         const bandRows = Math.min(VERT_ROWS, projectSessions.length);
@@ -1223,13 +1540,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         : layoutMode === 'hybrid'
         ? 'lane-right'
         : 'lane-bottom'; // cluster / hex
-    const built = buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, placement);
+    const built = buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, placement, graphPrompts || []);
     // P-045: newest checkpoint/event get the breathing background glow
     return {
       nodes: resolveCollisionsAABB(markLatestNodes(built.nodes), nodeSize, 24, 80),
       edges: built.edges,
     };
-  }, [displayNodes, checkpoints, graphEvents, layoutMode, treeH]);
+  }, [displayNodes, checkpoints, graphEvents, graphPrompts, layoutMode, treeH]);
 
   // P-038 Phase 4: every edge routes through the obstacle-aware custom type;
   // obstacle rects (post-solver, top-left) ride along on edge data — the same
@@ -1248,8 +1565,15 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       // Force the intended semantic stroke — BaseEdge must never fall back to
       // the default grey when style is partial after re-attach/obstacle wrap.
       const style = { ...(e.style || {}) };
-      if (e.id.includes('-doclist') || e.target.startsWith('doclist-') || e.source.startsWith('doclist-')) {
-        style.stroke = style.stroke || '#10b981';
+      if (
+        e.id.includes('-doclist') ||
+        e.target.startsWith('doclist-') ||
+        e.source.startsWith('doclist-') ||
+        e.target.startsWith('pdoclist-') ||
+        e.source.startsWith('pdoclist-')
+      ) {
+        const isProject = e.target.startsWith('pdoclist-') || e.source.startsWith('pdoclist-');
+        style.stroke = style.stroke || (isProject ? '#c084fc' : '#10b981');
         style.strokeWidth = style.strokeWidth || 1.5;
       }
       return {
@@ -1355,8 +1679,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     });
     return withObs.map(e => {
       const style = { ...(e.style || {}) };
-      if (e.target.startsWith('doclist-') || e.source.startsWith('doclist-')) {
-        style.stroke = style.stroke || '#10b981';
+      if (e.target.startsWith('doclist-') || e.source.startsWith('doclist-') || e.target.startsWith('pdoclist-') || e.source.startsWith('pdoclist-')) {
+        const isProject = e.target.startsWith('pdoclist-') || e.source.startsWith('pdoclist-');
+        style.stroke = style.stroke || (isProject ? '#c084fc' : '#10b981');
         style.strokeWidth = style.strokeWidth || 1.5;
       }
       return {
@@ -1512,10 +1837,12 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       const box = canvasRef.current;
       if (!instance || !box || box.clientWidth < 10 || box.clientHeight < 10) return;
       const sid = docViewer?.sessionId;
+      const pid = docViewer?.projectId;
       const targets = nodesRef.current.filter(
         n =>
           n.id === `docviewer-${docViewer?.doc.document_id}` ||
-          (sid && (n.id === `session-${sid}` || n.id === `doclist-${sid}`)),
+          (sid && (n.id === `session-${sid}` || n.id === `doclist-${sid}`)) ||
+          (pid && (n.id === `project-${pid}` || n.id === `pdoclist-${pid}`)),
       );
       if (targets.length > 0) {
         instance.fitView({
@@ -1598,23 +1925,41 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const all = nodesRef.current;
     const focus = fitIdsRef.current;
     const focusSet = focus && focus.length > 0 ? new Set(focus) : null;
-    const targets = all.filter(n =>
-      viewerSessionId
-        ? n.id === `session-${viewerSessionId}` || n.data?.latest
-        : focusSet
-          ? focusSet.has(n.id)
-          : !!n.data?.latest,
-    );
+    // P-052.2: with prompts on the canvas, Locate frames the PROMPTS plus
+    // everything connected to them (session + checkpoints + events) so the
+    // "what happened after each prompt" analytics is visible in one shot;
+    // only the prompt hubs get the breathing glow.
+    const promptNodes = showPrompts ? all.filter(n => n.type === 'prompt') : [];
+    let targets: typeof all;
+    let glowIds: string[];
+    if (promptNodes.length > 0) {
+      targets = all.filter(
+        n =>
+          n.type === 'session' ||
+          n.type === 'prompt' ||
+          n.type === 'checkpoint' ||
+          n.type === 'event',
+      );
+      glowIds = promptNodes.map(n => n.id);
+    } else if (viewerSessionId) {
+      targets = all.filter(n => n.id === `session-${viewerSessionId}` || n.data?.latest);
+      glowIds = targets.map(n => n.id);
+    } else if (focusSet) {
+      targets = all.filter(n => focusSet.has(n.id));
+      glowIds = targets.map(n => n.id);
+    } else {
+      targets = all.filter(n => !!n.data?.latest);
+      glowIds = targets.map(n => n.id);
+    }
     const use = targets.length > 0 ? targets : all.slice(0, 1);
     if (use.length === 0) return;
-    const ids = use.map(n => n.id);
-    setLocateIds(ids);
+    setLocateIds(glowIds);
     window.setTimeout(
-      () => setLocateIds(prev => prev.filter(id => !ids.includes(id))),
+      () => setLocateIds(prev => prev.filter(id => !glowIds.includes(id))),
       5000,
     );
     instance.fitView({ nodes: use, duration: 500, padding: 0.3, minZoom: 0.1, maxZoom: 1.25 });
-  }, [viewerSessionId]);
+  }, [viewerSessionId, showPrompts]);
 
   // P-034: the controls content is shared — rendered inside the internal
   // controls bar by default hosts, or published to the top FullViewer
@@ -1657,6 +2002,17 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             </label>
           </>
         )}
+        {/* P-051: prompts toggle stays available in session-viewer mode —
+            prompts are a primary evolution-lens element, not a scope filter. */}
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showPrompts}
+            onChange={(e) => setShowPrompts(e.target.checked)}
+            className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-teal-600 focus:ring-teal-500"
+          />
+          <span className="text-sm text-zinc-300">Prompts</span>
+        </label>
       </div>
 
       <div className="flex items-center gap-4">
@@ -1835,7 +2191,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
+  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, showPrompts, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
@@ -1855,6 +2211,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             ? `${n.data.project.project_name} ${n.data.project.project_id}`
             : n.type === 'session'
             ? `${n.data.session.name} ${n.data.session.display_id}`
+            : n.type === 'prompt'
+            ? `${n.data.title || ''} ${n.data.text || ''}`
             : (n.data.documents || [])
                 .map((d: { title: string; doc_type: string }) => `${d.title} ${d.doc_type}`)
                 .join(' ');
@@ -1875,6 +2233,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if (node.type === 'project' && !showProjects) return false;
         if (node.type === 'session' && !showSessions) return false;
         if (node.type === 'doclist' && !showDocuments) return false;
+        if (node.type === 'projectdoclist' && !showDocuments) return false;
+        // P-051: prompt blocks follow their own toggle (default on)
+        if (node.type === 'prompt' && !showPrompts) return false;
         // Document viewer nodes always render when open (independent of docs toggle)
         if (node.type === 'docviewer') return true;
         // Orphan-only mode: keep only the orphaned entities themselves
@@ -1899,7 +2260,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         }
         return next;
       });
-  }, [nodes, showProjects, showSessions, showDocuments, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds, selectedNode, locateIds]);
+  }, [nodes, showProjects, showSessions, showDocuments, showPrompts, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds, selectedNode, locateIds]);
 
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
@@ -1913,6 +2274,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       hl.add(selectedNode.id);
       if (selectedNode.type === 'project') {
         const pid = selectedNode.data?.project?.project_id;
+        hl.add(`pdoclist-${pid}`);
         for (const n of nodes) {
           if (n.type === 'session' && (n.data?.session?.project_id || '') === pid) {
             const sid = n.data.session.session_id || n.data.session.id;
@@ -1937,6 +2299,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
 
     const related = (id: string): boolean => {
       if (hl.has(id)) return true;
+      const pm = /^pdoclist-(.+)$/.exec(id);
+      if (pm) return hl.has(`project-${pm[1]}`) || hl.has(`pdoclist-${pm[1]}`);
       const m = /^(doclist|session)-(.+)$/.exec(id);
       if (m) {
         const sid = m[2];
@@ -1945,8 +2309,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         const pid = sessionProject.get(sid);
         if (pid && hl.has(`project-${pid}`)) return true;
       }
-      const pm = /^project-(.+)$/.exec(id);
-      if (pm && hl.has(`project-${pm[1]}`)) return true;
+      const projM = /^project-(.+)$/.exec(id);
+      if (projM && hl.has(`project-${projM[1]}`)) return true;
       return false;
     };
 
@@ -1955,8 +2319,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       .map(edge => {
         const incident = related(edge.source) || related(edge.target);
         const baseStyle = { ...(edge.style || {}), opacity: 1 };
-        if (edge.target.startsWith('doclist-') || edge.source.startsWith('doclist-')) {
-          baseStyle.stroke = baseStyle.stroke || '#10b981';
+        if (edge.target.startsWith('doclist-') || edge.source.startsWith('doclist-') || edge.target.startsWith('pdoclist-') || edge.source.startsWith('pdoclist-')) {
+          const isProject = edge.target.startsWith('pdoclist-') || edge.source.startsWith('pdoclist-');
+          baseStyle.stroke = baseStyle.stroke || (isProject ? '#c084fc' : '#10b981');
           baseStyle.strokeWidth = baseStyle.strokeWidth || 1.5;
         }
         return incident
@@ -2140,6 +2505,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               if (node.type === 'project') return '#a855f7';
               if (node.type === 'session') return '#818cf8';
               if (node.type === 'doclist') return '#10b981';
+              if (node.type === 'projectdoclist') return '#c084fc';
               if (node.type === 'checkpoint') return '#f59e0b';
               if (node.type === 'event') return '#fb923c';
               return '#27272a';
@@ -2149,15 +2515,74 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           />
         </ReactFlow>
 
-        {/* P-050: floating Locate — zooms to the current location with glow */}
+        {/* P-052.2: floating Locate — BOTTOM centre; frames the prompts +
+            their connected nodes (glow on the prompt hubs) */}
         <button
           onClick={handleLocate}
-          className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-cyan-700/60 bg-zinc-900/95 shadow-xl font-mono text-[10px] text-cyan-300 hover:bg-zinc-800 hover:text-cyan-200 transition-colors"
-          title="Zoom to the current location (session / focus / latest checkpoint)"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-cyan-700/60 bg-zinc-900/95 shadow-xl font-mono text-[10px] text-cyan-300 hover:bg-zinc-800 hover:text-cyan-200 transition-colors"
+          title="Zoom to the prompts and everything connected to them (what happened after each prompt)"
         >
           <LocateFixed className="w-3.5 h-3.5" />
           Locate
         </button>
+
+        {/* P-052.3: floating cycle-stats icons — button opens the stat card */}
+        {cycleStats && (
+          <>
+            <button
+              onClick={() => setCycleStatsOpen(v => !v)}
+              className={`absolute top-2 right-2 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border shadow-xl font-mono text-[10px] transition-colors ${
+                cycleStatsOpen
+                  ? 'border-teal-500 bg-teal-500/15 text-teal-200'
+                  : 'border-teal-700/60 bg-zinc-900/95 text-teal-300 hover:bg-zinc-800 hover:text-teal-200'
+              }`}
+              title="Cycle stats"
+              aria-pressed={cycleStatsOpen}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${cycleStatsOpen ? 'animate-spin' : ''}`} />
+              C{cycleStats.cycle}/5
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />
+            </button>
+            {cycleStatsOpen && (
+              <div className="absolute top-12 right-2 z-20 w-56 rounded-md border border-zinc-700 bg-zinc-900/95 shadow-xl p-2.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-mono text-[10px] text-teal-300 tracking-wide">CYCLE STATS</span>
+                  <button
+                    onClick={() => setCycleStatsOpen(false)}
+                    className="text-zinc-500 hover:text-zinc-200 text-xs"
+                    title="Close"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {/* cycle progress */}
+                <div className="mb-2">
+                  <div className="flex items-center justify-between text-[10px] mb-1">
+                    <span className="text-zinc-400 flex items-center gap-1">
+                      <RefreshCw className="w-3 h-3 text-teal-300" /> Cycle
+                    </span>
+                    <span className="text-teal-300 font-mono">{cycleStats.cycle}/5</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-teal-500 transition-all duration-300"
+                      style={{ width: `${Math.min(100, (cycleStats.cycle / 5) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <StatRow icon={Activity} label="Total prompts" value={cycleStats.total} color="text-emerald-400" />
+                  <StatRow icon={Network} label="Prompts on canvas" value={graphPrompts?.length ?? 0} color="text-teal-300" />
+                  <StatRow icon={GitBranch} label="Checkpoints" value={engineStats.cpCount} color="text-amber-400" />
+                  <StatRow icon={Share2} label="Events" value={engineStats.evCount} color="text-orange-400" />
+                  {cycleStats.phase && (
+                    <StatRow icon={Layers} label="Phase" value={cycleStats.phase} color="text-zinc-300" />
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {/* P-038 Phase 5: geometric audit HUD (overlap count swaps emerald↔rose).
             P-050 floating-UI tiers: HUD cluster (audit/scoreboard/Locate) z-20
@@ -2355,6 +2780,35 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                   </>
                 );
               })()}
+
+              {/* P-051: prompt summary — full raw text lives in the detail
+                  overlay (TimelineEventDetail prompt section) */}
+              {selectedNode.type === 'prompt' && (() => {
+                const d = selectedNode.data.promptData || {};
+                const status = d.status || d.processing_status;
+                return (
+                  <>
+                    <div className="text-teal-300 text-sm font-medium leading-snug break-words">
+                      {selectedNode.data.title} · Prompt
+                    </div>
+                    <div className="flex justify-between text-zinc-400 mt-2">
+                      <span>Time:</span>
+                      <span className="text-zinc-200 font-mono text-xs">
+                        {formatDateOnly(selectedNode.data.timestamp)}
+                      </span>
+                    </div>
+                    {status && (
+                      <div className="flex justify-between text-zinc-400">
+                        <span>Status:</span>
+                        <span className="text-teal-300 font-mono text-xs">{status}</span>
+                      </div>
+                    )}
+                    <div className="mt-3 text-zinc-300 text-xs leading-relaxed whitespace-pre-wrap break-words">
+                      {String(d.raw_text || selectedNode.data.text || '')}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
 
             <button
@@ -2374,6 +2828,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                     type: selectedNode.data.eventType === 'dev_event' ? 'dev_event' : 'event',
                     timestamp: selectedNode.data.timestamp,
                     data: selectedNode.data.eventData || { title: selectedNode.data.title },
+                  });
+                } else if (selectedNode.type === 'prompt') {
+                  // P-051: reuse the shared prompt detail (full raw text, badges)
+                  setDetailEvent({
+                    type: 'prompt',
+                    timestamp: selectedNode.data.timestamp,
+                    data: selectedNode.data.promptData || { title: selectedNode.data.title },
                   });
                 } else if (selectedNode.data.onNavigate) {
                   handleNavigateAway(selectedNode.data.onNavigate);

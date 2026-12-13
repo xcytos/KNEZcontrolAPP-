@@ -27,6 +27,9 @@ interface SessionMetadataSidebarProps {
   onToggleCollapse?: () => void;
   /** P-031.2.3: prompt-based states shown in the collapsed rail. */
   promptSummary?: { total: number; cycle: number; phase?: string } | null;
+  /** P-052.3.2: stat card dot navigation — jump the view to the k-th item
+   *  (0-based index) of the given stat type. */
+  onStatDotClick?: (type: string, index: number) => void;
 }
 
 export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
@@ -38,8 +41,11 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
   collapsed = false,
   onToggleCollapse,
   promptSummary = null,
+  onStatDotClick,
 }) => {
   const [sessionDropdownOpen, setSessionDropdownOpen] = useState(false);
+  // P-052.3.2: which stat card's dot strip is open (stat type key)
+  const [openDots, setOpenDots] = useState<string | null>(null);
 
   if (loading || !session) {
     return (
@@ -73,6 +79,21 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
         >
           <ChevronRight className="w-5 h-5 text-zinc-400" />
         </button>
+
+        {/* P-052.4: collapsed rail still shows the session NAME with its icon
+            (vertical text fits the w-12 rail; full name in the title tooltip) */}
+        <div
+          className="flex flex-col items-center gap-1.5 py-2 border-b border-zinc-800 w-full flex-shrink-0"
+          title={session.name}
+        >
+          <Activity className="w-4 h-4 text-blue-400 flex-shrink-0" />
+          <span
+            className="text-[10px] text-zinc-300 font-medium max-h-32 overflow-hidden text-center leading-tight"
+            style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
+          >
+            {session.name}
+          </span>
+        </div>
 
         {/* P-031.2.3: ALL 6 stats + prompt states visible while collapsed */}
         <div className="flex-1 flex flex-col items-center py-3 space-y-3 overflow-y-auto scrollbar-hide">
@@ -248,15 +269,27 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
         )}
       </div>
 
-      {/* Compact Metrics Grid */}
+      {/* Compact Metrics Grid — P-052.3.2: each card loads its dot strip */}
       <div className="p-2 border-b border-zinc-800 flex-shrink-0">
         <div className="grid grid-cols-3 gap-1">
-          <CompactMetric icon={CheckCircle} value={stats.checkpoints} color="text-blue-400" label="CP" />
-          <CompactMetric icon={Brain} value={stats.memories} color="text-green-400" label="Mem" />
-          <CompactMetric icon={Target} value={stats.decisions} color="text-orange-400" label="Dec" />
-          <CompactMetric icon={Activity} value={stats.events} color="text-purple-400" label="Evt" />
-          <CompactMetric icon={FileText} value={stats.files} color="text-cyan-400" label="Files" />
-          <CompactMetric icon={FileText} value={stats.documents} color="text-pink-400" label="Docs" />
+          {[
+            { key: 'checkpoints', label: 'CP', icon: CheckCircle, value: stats.checkpoints, color: 'text-blue-400' },
+            { key: 'memories', label: 'Mem', icon: Brain, value: stats.memories, color: 'text-green-400' },
+            { key: 'decisions', label: 'Dec', icon: Target, value: stats.decisions, color: 'text-orange-400' },
+            { key: 'events', label: 'Evt', icon: Activity, value: stats.events, color: 'text-purple-400' },
+            { key: 'files', label: 'Files', icon: FileText, value: stats.files, color: 'text-cyan-400' },
+            { key: 'documents', label: 'Docs', icon: FileText, value: stats.documents, color: 'text-pink-400' },
+          ].map(card => (
+            <CompactMetric
+              key={card.key}
+              icon={card.icon}
+              value={card.value}
+              color={card.color}
+              label={card.label}
+              onClick={() => setOpenDots(prev => (prev === card.key ? null : card.key))}
+              active={openDots === card.key}
+            />
+          ))}
         </div>
       </div>
 
@@ -264,7 +297,14 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
       {promptSummary && (
         <div className="p-2 border-b border-zinc-800 flex-shrink-0">
           <div className="grid grid-cols-3 gap-1">
-            <CompactMetric icon={MessageSquare} value={promptSummary.total} color="text-emerald-400" label="Prompts" />
+            <CompactMetric
+              icon={MessageSquare}
+              value={promptSummary.total}
+              color="text-emerald-400"
+              label="Prompts"
+              onClick={() => setOpenDots(prev => (prev === 'prompts' ? null : 'prompts'))}
+              active={openDots === 'prompts'}
+            />
             <CompactMetric icon={RefreshCw} value={`${promptSummary.cycle}/5`} color="text-teal-300" label="Cycle" />
             {promptSummary.phase && (
               <CompactMetric icon={Activity} value={promptSummary.phase} color="text-zinc-300" label="Phase" />
@@ -272,6 +312,59 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
           </div>
         </div>
       )}
+
+      {/* P-052.3.2: dot strip for the open stat card — N numbered circles;
+          clicking dot k jumps the timeline to that exact item */}
+      {openDots && (() => {
+        const allCards: { key: string; label: string; value: number }[] = [
+          { key: 'checkpoints', label: 'Checkpoints', value: stats.checkpoints },
+          { key: 'memories', label: 'Memories', value: stats.memories },
+          { key: 'decisions', label: 'Decisions', value: stats.decisions },
+          { key: 'events', label: 'Events', value: stats.events },
+          { key: 'files', label: 'Files', value: stats.files },
+          { key: 'documents', label: 'Documents', value: stats.documents },
+          { key: 'prompts', label: 'Prompts', value: promptSummary?.total ?? 0 },
+        ];
+        const card = allCards.find(c => c.key === openDots);
+        if (!card) return null;
+        const count = Math.max(0, Number(card.value) || 0);
+        const shown = Math.min(count, 120);
+        return (
+          <div className="p-2 border-b border-zinc-800 flex-shrink-0 bg-zinc-950/40">
+            <div className="flex items-center justify-between mb-1.5 gap-2">
+              <span className="text-[10px] text-zinc-400 uppercase tracking-wide truncate">
+                {card.label} · {count} — tap a dot to jump
+              </span>
+              <button
+                onClick={() => setOpenDots(null)}
+                className="text-zinc-500 hover:text-zinc-200 text-xs flex-shrink-0"
+                title="Close dots"
+              >
+                ✕
+              </button>
+            </div>
+            {count === 0 ? (
+              <div className="text-[10px] text-zinc-600">None yet</div>
+            ) : (
+              <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto pr-1">
+                {Array.from({ length: shown }, (_, i) => (
+                  <button
+                    key={i}
+                    onClick={() => onStatDotClick?.(card.key, i)}
+                    title={`Go to ${card.label} #${i + 1}`}
+                    className="w-5 h-5 rounded-full border border-teal-600/50 bg-teal-500/10 text-teal-300 text-[8px] font-mono flex items-center justify-center hover:bg-teal-500/30 hover:border-teal-400 transition-colors flex-shrink-0"
+                  >
+                    {i + 1}
+                  </button>
+                ))}
+                {count > shown && (
+                  <span className="text-[9px] text-zinc-500 self-center">+{count - shown}</span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Scrollable Info Area */}
       <div className="flex-1 overflow-auto p-2 space-y-2">
@@ -292,14 +385,28 @@ interface CompactMetricProps {
   value: number | string;
   color: string;
   label: string;
+  /** P-052.3.2: makes the card clickable (loads the dot strip) */
+  onClick?: () => void;
+  active?: boolean;
 }
 
-const CompactMetric: React.FC<CompactMetricProps> = ({ icon: Icon, value, color, label }) => {
+const CompactMetric: React.FC<CompactMetricProps> = ({ icon: Icon, value, color, label, onClick, active }) => {
   return (
-    <div className="flex flex-col items-center justify-center p-1.5 bg-zinc-800/50 rounded hover:bg-zinc-800 transition-colors">
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex flex-col items-center justify-center p-1.5 rounded transition-colors text-center ${
+        active
+          ? 'bg-teal-500/15 ring-1 ring-teal-500/70'
+          : onClick
+            ? 'bg-zinc-800/50 hover:bg-zinc-800 cursor-pointer'
+            : 'bg-zinc-800/50'
+      }`}
+      title={onClick ? `${label} — click for ${value} navigable dots` : label}
+    >
       <Icon className={`w-3 h-3 ${color} mb-0.5`} />
       <span className={`text-sm font-semibold ${color}`}>{value}</span>
       <span className="text-[9px] text-zinc-500 uppercase tracking-wide">{label}</span>
-    </div>
+    </button>
   );
 };
