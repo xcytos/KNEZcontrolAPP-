@@ -11,6 +11,19 @@ import { useToast } from '../../../components/ui/Toast';
 import { useFullViewer } from '../../fullviewer/FullViewerContext';
 import { formatDateOnly, formatDateTime } from '../../../utils/datetime';
 import { logger } from '../../../services/utils/LogService';
+import { createLoadCache } from '../utils/loadCache';
+
+// P-053.3: module-level session-load cache — switching back to a session
+// (or remounting the view / prompts tab) hydrates INSTANTLY from here:
+// fresh entries skip the network entirely, stale entries render immediately
+// and refresh silently in the background (no spinner flash, no restart).
+// refreshSignal bumps force a real reload and rewrite the entry.
+interface CachedSessionLoad {
+  data: SessionFullData;
+  promptSummary: { total: number; cycle: number; phase?: string } | null;
+  allProjectSessions: any[];
+}
+const sessionLoadCache = createLoadCache<CachedSessionLoad>(60_000);
 
 interface SessionEvolutionFullViewExtraProps {
   /** P-044: which FullViewer lens owns this instance — the header publishes
@@ -61,23 +74,56 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
   // P-031.2.3: prompt-based states (total prompts, cycle x/5, phase) for the
   // collapsed rail — loaded from sessions.session_state via prompt tracker.
   const [promptSummary, setPromptSummary] = useState<{ total: number; cycle: number; phase?: string } | null>(null);
+  // P-053.4: partial-load failures (documents/prompts/files/sessions) —
+  // shown inline inside the Show menus of header + graph.
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
   const loadRef = useRef(false);
+  // P-053.3: which session the in-flight load belongs to + which session is
+  // currently ACTIVE — a slow load for a session the user already switched
+  // away from must not overwrite the new session's state (stale apply) and
+  // must not block the new session's load (stale lock).
+  const inFlightSessionRef = useRef<string | null>(null);
+  const activeSessionRef = useRef<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   const { showToast } = useToast();
 
   // Load session data - wrapped in useCallback to prevent infinite loops
-  const loadSessionData = useCallback(async () => {
+  const loadSessionData = useCallback(async (force = false) => {
     if (!sessionId) return;
-    if (loadRef.current) return;
+    // P-053.3: the cache hydrates BEFORE any lock — a slow in-flight load
+    // for a session the user already left can't delay this one.
+    activeSessionRef.current = sessionId;
+    const cached = sessionLoadCache.get(sessionId);
+    if (!force && cached) {
+      setSessionData(cached.data.data);
+      setPromptSummary(cached.data.promptSummary);
+      setAllProjectSessions(cached.data.allProjectSessions);
+      setLoadErrors(cached.errors || {});
+      setError(null);
+      setLoading(false);
+      if (sessionLoadCache.isFresh(cached)) return; // fresh: zero network
+      // stale: fall through to a SILENT background refresh (no spinner)
+    }
+    if (loadRef.current && inFlightSessionRef.current === sessionId) return;
     loadRef.current = true;
+    inFlightSessionRef.current = sessionId;
     const requestTime = Date.now();
+    // false once the user switches to another session mid-load
+    const stillCurrent = () => activeSessionRef.current === sessionId;
+    // partial-load failures collected for the Show menus (P-053.4)
+    const errs: Record<string, string> = {};
+    // P-053.3: values for the cache entry (the states are set as we go, but
+    // a stale load must not write them)
+    let loadedSummary: { total: number; cycle: number; phase?: string } | null = null;
+    let loadedProjectSessions: any[] = [];
     // P-050: prompt/cycle/state payload feeds the timeline merge below
     let promptPayload: { prompts?: any[]; cycles?: any[]; state?: any } | null = null;
-    logger.info('session_timeline', 'Loading session', { sessionId, time: new Date().toISOString() });
+    logger.info('session_timeline', 'Loading session', { sessionId, time: new Date().toISOString(), force, cached: !!cached });
     try {
-      setLoading(true);
+      // spinner ONLY on a cold load — cached visits render instantly
+      if (!cached) setLoading(true);
       setError(null);
       
       // Use existing TaqwinDataService to get session hierarchy
@@ -96,6 +142,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         documents = await taqwinDataService.getSessionDocuments(sessionId) || [];
       } catch (err) {
         logger.warn('session_timeline', 'Failed to load documents', { error: String(err) });
+        errs.documents = 'Failed to load documents';
       }
 
       // P-031.2.3: prompt-based states for the collapsed sidebar rail
@@ -105,28 +152,33 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         const pd = await taqwinDataService.getSessionPromptData(sessionId);
         const pt = pd.state?.prompt_tracker;
         promptPayload = pd;
-        setPromptSummary({
+        loadedSummary = {
           total: pt?.total_prompts ?? pd.prompts?.length ?? 0,
           cycle: pt?.current_cycle ?? 0,
           phase: pd.state?.phase,
-        });
+        };
+        if (stillCurrent()) setPromptSummary(loadedSummary);
       } catch (err) {
         logger.warn('session_timeline', 'Prompt summary load failed', { error: String(err) });
-        setPromptSummary(null);
+        errs.prompts = 'Prompt summary load failed';
+        loadedSummary = null;
+        if (stillCurrent()) setPromptSummary(null);
       }
       
       // Load all sessions from the same project for the graph
       if (session.project_id) {
         try {
           const allSessions = await taqwinDataService.getProjectSessions(session.project_id);
-          setAllProjectSessions(allSessions || [session]);
+          loadedProjectSessions = allSessions || [session];
         } catch (err) {
           logger.warn('session_timeline', 'Failed to load project sessions', { error: String(err) });
-          setAllProjectSessions([session]);
+          errs.sessions = 'Failed to load project sessions';
+          loadedProjectSessions = [session];
         }
       } else {
-        setAllProjectSessions([session]);
+        loadedProjectSessions = [session];
       }
+      if (stillCurrent()) setAllProjectSessions(loadedProjectSessions);
       
       // Build timeline from hierarchy data
       const timeline: any[] = [];
@@ -197,6 +249,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         });
       } catch (err) {
         logger.warn('session_timeline', 'File changes load failed', { error: String(err) });
+        errs.files = 'File changes load failed';
       }
       
       // P-050: full session activity — prompts, cycles and the state snapshot
@@ -276,7 +329,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         documents: documents.length,
       };
       
-      setSessionData({
+      const fullData: SessionFullData = {
         session: {
           session_id: session.session_id,
           display_id: session.display_id || session.session_id,
@@ -294,20 +347,42 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         documents,
         timeline,
         stats,
-      });
+      };
+      // P-053.3: stale apply guard — if the user switched sessions while
+      // this load was in flight, drop the result (the active session owns
+      // the state) instead of clobbering it.
+      if (!stillCurrent()) return;
+      setSessionData(fullData);
+      setLoadErrors(errs);
+      sessionLoadCache.set(
+        sessionId,
+        { data: fullData, promptSummary: loadedSummary, allProjectSessions: loadedProjectSessions },
+        errs,
+      );
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to load session data';
-      setError(errorMsg);
       logger.error('session_timeline', 'Load error', { error: String(err) });
-    } finally {
-      loadRef.current = false;
-      const elapsed = Date.now() - requestTime;
-      const minLoadMs = 300;
-      if (elapsed < minLoadMs) {
-        await new Promise(r => setTimeout(r, minLoadMs - elapsed));
+      if (!stillCurrent()) return;
+      if (cached) {
+        // background refresh failed — keep the cached view, record the error
+        setLoadErrors(prev => ({ ...prev, hierarchy: errorMsg }));
+      } else {
+        setError(errorMsg);
+        setLoadErrors({ hierarchy: errorMsg });
       }
-      logger.info('session_timeline', 'Finished loading session', { sessionId, elapsed: Math.max(elapsed, minLoadMs) });
-      setLoading(false);
+    } finally {
+      if (stillCurrent()) {
+        loadRef.current = false;
+        const elapsed = Date.now() - requestTime;
+        const minLoadMs = 300;
+        // artificial floor only for COLD loads (the spinner path) — cached
+        // background refreshes finish as fast as the IPC allows
+        if (!cached && elapsed < minLoadMs) {
+          await new Promise(r => setTimeout(r, minLoadMs - elapsed));
+        }
+        logger.info('session_timeline', 'Finished loading session', { sessionId, elapsed: Math.max(elapsed, minLoadMs), cached: !!cached });
+        setLoading(false);
+      }
     }
   }, [sessionId]); // Only depend on sessionId
 
@@ -315,19 +390,24 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
 
   // Load session data on mount, session change, or global refresh
   useEffect(() => {
-    if (prevRefreshRef.current !== refreshSignal) {
+    const forced = prevRefreshRef.current !== refreshSignal;
+    if (forced) {
       prevRefreshRef.current = refreshSignal;
       loadRef.current = false;
+      inFlightSessionRef.current = null;
     }
-    loadSessionData();
+    // P-053.3: normal mounts/session switches hydrate from cache (instant);
+    // only an explicit refreshSignal forces the network path.
+    loadSessionData(forced);
   }, [sessionId, refreshSignal, loadSessionData]);
 
   // P-050: realtime session-activity simulator — re-poll every 30s (skipped
   // while the tab is hidden) so new prompts/cycles/events stream into the
-  // timeline without a manual refresh.
+  // timeline without a manual refresh. P-053.3: polls are forced (fresh
+  // data) but SILENT — no spinner flash over the rendered view.
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (!document.hidden) loadSessionData();
+      if (!document.hidden) loadSessionData(true);
     }, 30000);
     return () => window.clearInterval(id);
   }, [loadSessionData]);
@@ -499,9 +579,11 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         onFilterChange={setFilters}
         onExport={handleExport}
         onClose={onClose}
+        sessionName={sessionData?.session?.name}
+        dataErrors={loadErrors}
       />
     ),
-    [activeView, filters, handleExport, onClose],
+    [activeView, filters, handleExport, onClose, sessionData?.session?.name, loadErrors],
   );
 
   useEffect(() => {
@@ -553,6 +635,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
             onFilterChange={setFilters}
             onExport={handleExport}
             onClose={onClose}
+            sessionName={sessionData?.session?.name}
+            dataErrors={loadErrors}
           />
         )}
 
@@ -576,7 +660,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                 </div>
                 <div className="text-sm text-zinc-400 mb-4">{error}</div>
                 <button
-                  onClick={loadSessionData}
+                  onClick={() => loadSessionData(true)}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors"
                 >
                   Retry
@@ -605,6 +689,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   graphEvents={graphEvents}
                   graphPrompts={graphPrompts}
                   cycleStats={promptSummary}
+                  dataErrors={loadErrors}
                   projects={sessionData.session.project_id ? [{
                     project_id: sessionData.session.project_id,
                     project_name: sessionData.session.project_name || sessionData.session.project_id,

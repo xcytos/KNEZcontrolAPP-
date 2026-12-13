@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Activity, Network, Download, CheckSquare, Square, MessageSquare, ChevronDown } from 'lucide-react';
+import { X, Activity, Network, Download, MessageSquare } from 'lucide-react';
 import { EventTypeFilters, ExportFormat } from '../types/SessionFullViewTypes';
+import { ShowMenu } from './ShowMenu';
 
 interface FullViewHeaderProps {
   activeView: 'timeline' | 'graph' | 'prompts';
@@ -12,6 +13,12 @@ interface FullViewHeaderProps {
   /** P-044: 'page' = standalone modal header bar; 'toolbar' = content-only
    *  row published into the FullViewer top Toolbar extras slot. */
   variant?: 'page' | 'toolbar';
+  /** P-053.2: session name lives in the header toolbar (removed from the
+   *  sidebar rail). */
+  sessionName?: string;
+  /** P-053.4: partial-load failures keyed by source — shown inline in the
+   *  Show menu next to the affected entry type. */
+  dataErrors?: Record<string, string>;
 }
 
 // P-033.1: the six timeline filters live in a Show dropdown (collapsed by
@@ -36,14 +43,25 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
   onExport,
   onClose,
   variant = 'page',
+  sessionName,
+  dataErrors,
 }) => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [showMenuOpen, setShowMenuOpen] = useState(false);
 
   const exportFormats: ExportFormat[] = [
     { type: 'json', label: 'Export as JSON' },
     { type: 'markdown', label: 'Export as Markdown' },
   ];
+
+  // P-053.4: load failures mapped onto the timeline filter keys (shared
+  // ShowMenu renders them inline under the switch).
+  const filterError = (key: keyof EventTypeFilters): string | undefined => {
+    if (!dataErrors) return undefined;
+    if (key === 'documents') return dataErrors.documents;
+    if (key === 'files') return dataErrors.files;
+    if (key === 'prompts' || key === 'cycles') return dataErrors.prompts;
+    return dataErrors.hierarchy;
+  };
 
   const content = (
     <>
@@ -67,58 +85,36 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
           icon={MessageSquare}
           label="Prompts & State"
         />
+        {/* P-053.2: session name moved here from the sidebar rail */}
+        {sessionName && (
+          <>
+            <div className="w-px h-6 bg-zinc-700 mx-1.5 flex-shrink-0" />
+            <div
+              className="flex items-center gap-1.5 min-w-0 text-zinc-200"
+              title={sessionName}
+            >
+              <Activity className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
+              <span className="text-sm font-medium truncate max-w-[200px]">{sessionName}</span>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Center: Show dropdown (timeline filters — collapsed by default) */}
+      {/* Center: Show dropdown (timeline filters — shared forward-layer
+          logic with the relationship graph header, P-053.4) */}
       {activeView === 'timeline' && (
-        <div className="relative">
-          <button
-            onClick={() => setShowMenuOpen(v => !v)}
-            aria-expanded={showMenuOpen}
-            aria-haspopup="true"
-            className={`px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 transition-all ${
-              showMenuOpen
-                ? 'border-blue-600 bg-blue-600/20 text-blue-300'
-                : 'border-zinc-700 bg-zinc-800/50 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
-            }`}
-            title="Show timeline entries"
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            <span>Show</span>
-            <ChevronDown className={`w-3 h-3 transition-transform ${showMenuOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {showMenuOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setShowMenuOpen(false)}
-              />
-              <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-48 bg-zinc-800 border border-zinc-700 rounded-lg shadow-xl z-50 py-1.5">
-                {FILTER_ITEMS.map(item => {
-                  const active = filters[item.key];
-                  return (
-                    <button
-                      key={item.key}
-                      onClick={() => onFilterChange({ ...filters, [item.key]: !active })}
-                      aria-pressed={active}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs font-medium transition-colors ${
-                        active ? 'text-zinc-100 hover:bg-zinc-700' : 'text-zinc-500 hover:bg-zinc-700 hover:text-zinc-300'
-                      }`}
-                    >
-                      {active ? (
-                        <CheckSquare className={`w-3.5 h-3.5 ${item.color}`} />
-                      ) : (
-                        <Square className="w-3.5 h-3.5 text-zinc-600" />
-                      )}
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
+        <ShowMenu
+          title="Show"
+          align="center"
+          items={FILTER_ITEMS.map(item => ({
+            key: item.key as string,
+            label: item.label,
+            color: item.color,
+            checked: filters[item.key],
+            onChange: (checked: boolean) => onFilterChange({ ...filters, [item.key]: checked }),
+            error: filterError(item.key) ?? null,
+          }))}
+        />
       )}
 
       {/* Right: Export & Close */}

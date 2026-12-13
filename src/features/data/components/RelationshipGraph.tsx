@@ -13,6 +13,7 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 import type { ReactFlowInstance } from 'reactflow';
 import { X, Network, GitBranch, Share2, Layers, Hexagon, LocateFixed, RefreshCw, Activity } from 'lucide-react';
+import { ShowMenu } from './ShowMenu';
 import { Project, SessionListItem } from '../../../services/data/TaqwinDataService';
 import { Document } from './DocumentList';
 import { ProjectNode } from './nodes/ProjectNode';
@@ -86,6 +87,9 @@ interface RelationshipGraphProps {
   graphPrompts?: { id: string; timestamp: string; title?: string; data?: any }[];
   /** P-052.3: floating cycle-stats HUD on the canvas. */
   cycleStats?: { total: number; cycle: number; phase?: string } | null;
+  /** P-053.4: partial-load failures keyed by source (documents/prompts/
+   *  sessions/files) — surfaced inside the Show menu. */
+  dataErrors?: Record<string, string>;
   /** P-033.3: session-viewer mode — render ONLY this session (no project
    *  block, no sibling sessions) anchored to its checkpoint chain. */
   viewerSessionId?: string;
@@ -741,6 +745,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   graphEvents,
   graphPrompts,
   cycleStats,
+  dataErrors,
   viewerSessionId,
   onExternalControls,
 }) => {
@@ -1923,96 +1928,95 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const instance = rfInstanceRef.current;
     if (!instance) return;
     const all = nodesRef.current;
+    if (all.length === 0) return;
     const focus = fitIdsRef.current;
     const focusSet = focus && focus.length > 0 ? new Set(focus) : null;
-    // P-052.2: with prompts on the canvas, Locate frames the PROMPTS plus
-    // everything connected to them (session + checkpoints + events) so the
-    // "what happened after each prompt" analytics is visible in one shot;
-    // only the prompt hubs get the breathing glow.
+    // P-053.1: Locate is a FULL VIEW of the whole graph — not a zoom into a
+    // subset. Fitting every node keeps all prompts visible (incl. the last
+    // 7) under hybrid and the other patterns; the low minZoom guarantees it
+    // even on large canvases. The glow BLINKS on EVERY prompt node, not
+    // just the latest one.
     const promptNodes = showPrompts ? all.filter(n => n.type === 'prompt') : [];
-    let targets: typeof all;
     let glowIds: string[];
     if (promptNodes.length > 0) {
-      targets = all.filter(
-        n =>
-          n.type === 'session' ||
-          n.type === 'prompt' ||
-          n.type === 'checkpoint' ||
-          n.type === 'event',
-      );
       glowIds = promptNodes.map(n => n.id);
     } else if (viewerSessionId) {
-      targets = all.filter(n => n.id === `session-${viewerSessionId}` || n.data?.latest);
-      glowIds = targets.map(n => n.id);
+      glowIds = all
+        .filter(n => n.id === `session-${viewerSessionId}` || n.data?.latest)
+        .map(n => n.id);
     } else if (focusSet) {
-      targets = all.filter(n => focusSet.has(n.id));
-      glowIds = targets.map(n => n.id);
+      glowIds = all.filter(n => focusSet.has(n.id)).map(n => n.id);
     } else {
-      targets = all.filter(n => !!n.data?.latest);
-      glowIds = targets.map(n => n.id);
+      glowIds = all.filter(n => !!n.data?.latest).map(n => n.id);
     }
-    const use = targets.length > 0 ? targets : all.slice(0, 1);
-    if (use.length === 0) return;
     setLocateIds(glowIds);
     window.setTimeout(
       () => setLocateIds(prev => prev.filter(id => !glowIds.includes(id))),
       5000,
     );
-    instance.fitView({ nodes: use, duration: 500, padding: 0.3, minZoom: 0.1, maxZoom: 1.25 });
+    instance.fitView({ nodes: all, duration: 500, padding: 0.2, minZoom: 0.02, maxZoom: 1.25 });
   }, [viewerSessionId, showPrompts]);
 
   // P-034: the controls content is shared — rendered inside the internal
   // controls bar by default hosts, or published to the top FullViewer
   // Toolbar through onExternalControls (graph lens) so the canvas keeps
   // the full lens height.
+  // P-053.4: Show-menu error map — host load failures (and a missing
+  // prompt payload) surface next to their switch instead of dying silently.
+  const showErrors: Record<string, string | undefined> = {
+    sessions: dataErrors?.sessions || dataErrors?.hierarchy,
+    documents: dataErrors?.documents,
+    prompts:
+      dataErrors?.prompts || (showPrompts && !graphPrompts ? 'Prompt data not loaded' : undefined),
+  };
+
   const controlsContent = (
     <>
       <div className="flex items-center gap-4">
-        {/* P-033.3: session viewer — project/sessions/documents filters are
-            not allowed (the graph only ever shows the one session). */}
-        {!viewerSessionId && (
-          <>
-            <div className="text-sm font-medium text-zinc-300">Filter:</div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showProjects}
-                onChange={(e) => setShowProjects(e.target.checked)}
-                className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-purple-600 focus:ring-purple-500"
-              />
-              <span className="text-sm text-zinc-300">Projects</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showSessions}
-                onChange={(e) => setShowSessions(e.target.checked)}
-                className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-blue-600 focus:ring-blue-500"
-              />
-              <span className="text-sm text-zinc-300">Sessions</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showDocuments}
-                onChange={(e) => setShowDocuments(e.target.checked)}
-                className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-pink-600 focus:ring-pink-500"
-              />
-              <span className="text-sm text-zinc-300">Documents</span>
-            </label>
-          </>
-        )}
-        {/* P-051: prompts toggle stays available in session-viewer mode —
-            prompts are a primary evolution-lens element, not a scope filter. */}
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showPrompts}
-            onChange={(e) => setShowPrompts(e.target.checked)}
-            className="w-4 h-4 rounded border-zinc-600 bg-zinc-800 text-teal-600 focus:ring-teal-500"
-          />
-          <span className="text-sm text-zinc-300">Prompts</span>
-        </label>
+        {/* P-053.4: all node check items live in ONE Show button (switch per
+            node, error display inline) — shared logic with FullViewHeader.
+            Session viewer keeps Prompts only (graph shows one session). */}
+        <ShowMenu
+          title="Show"
+          align="left"
+          errors={showErrors}
+          items={[
+            ...(viewerSessionId
+              ? []
+              : [
+                  {
+                    key: 'projects',
+                    label: 'Projects',
+                    color: 'text-purple-400',
+                    checked: showProjects,
+                    onChange: setShowProjects,
+                  },
+                  {
+                    key: 'sessions',
+                    label: 'Sessions',
+                    color: 'text-blue-400',
+                    checked: showSessions,
+                    onChange: setShowSessions,
+                  },
+                  {
+                    key: 'documents',
+                    label: 'Documents',
+                    color: 'text-pink-400',
+                    checked: showDocuments,
+                    onChange: setShowDocuments,
+                  },
+                ]),
+            // P-051: prompts toggle stays available in session-viewer mode —
+            // prompts are a primary evolution-lens element, not a scope filter.
+            {
+              key: 'prompts',
+              label: 'Prompts',
+              color: 'text-teal-400',
+              checked: showPrompts,
+              onChange: setShowPrompts,
+            },
+          ]}
+        />
       </div>
 
       <div className="flex items-center gap-4">
@@ -2191,7 +2195,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, showPrompts, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
+  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, showPrompts, dataErrors, graphPrompts, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {

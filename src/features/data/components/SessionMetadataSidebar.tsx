@@ -80,21 +80,6 @@ export const SessionMetadataSidebar: React.FC<SessionMetadataSidebarProps> = ({
           <ChevronRight className="w-5 h-5 text-zinc-400" />
         </button>
 
-        {/* P-052.4: collapsed rail still shows the session NAME with its icon
-            (vertical text fits the w-12 rail; full name in the title tooltip) */}
-        <div
-          className="flex flex-col items-center gap-1.5 py-2 border-b border-zinc-800 w-full flex-shrink-0"
-          title={session.name}
-        >
-          <Activity className="w-4 h-4 text-blue-400 flex-shrink-0" />
-          <span
-            className="text-[10px] text-zinc-300 font-medium max-h-32 overflow-hidden text-center leading-tight"
-            style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-          >
-            {session.name}
-          </span>
-        </div>
-
         {/* P-031.2.3: ALL 6 stats + prompt states visible while collapsed */}
         <div className="flex-1 flex flex-col items-center py-3 space-y-3 overflow-y-auto scrollbar-hide">
           <div className="flex flex-col items-center gap-1" title="Checkpoints">

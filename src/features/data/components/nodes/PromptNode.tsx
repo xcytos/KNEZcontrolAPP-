@@ -34,7 +34,9 @@ export const PromptNode = memo(({ data }: NodeProps) => {
         className={`graph-card w-[240px] min-h-[58px] bg-zinc-900 border border-teal-500/40 rounded-lg px-2.5 py-2 shadow-lg hover:shadow-teal-600/40 transition-all cursor-pointer ${
           data.matched ? 'ring-2 ring-yellow-400 ring-offset-0' : ''
         } ${data.latest ? 'graph-card-latest' : ''} ${
-          data.located ? 'graph-card-locate' : ''
+          // P-053.1: located prompts BLINK (hard teal flash) — the slow
+          // cyan breathe stays on non-prompt nodes.
+          data.located ? 'graph-card-locate-blink' : ''
         }`}
         style={cardStyle}
       >

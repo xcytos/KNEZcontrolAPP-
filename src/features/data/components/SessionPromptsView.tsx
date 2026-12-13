@@ -2,6 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Loader, AlertCircle, Flag, Radio, Ticket, MessageSquare, ChevronDown, ChevronRight } from 'lucide-react';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
 import { formatDateTime } from '../../../utils/datetime';
+import { createLoadCache } from '../utils/loadCache';
+
+// P-053.3: prompt-data cache — the Prompts tab REMOUNTS on every view
+// switch (timeline <-> graph <-> prompts); hydrate instantly from here
+// instead of re-running the IPC + flashing the spinner each time.
+const promptDataCache = createLoadCache<any>(60_000);
 
 /**
  * Prompts & State view (audit items #1 + #2, T-UI-01).
@@ -97,14 +103,29 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
 
   useEffect(() => {
     let cancelled = false;
+    // P-053.3: hydrate from cache first — fresh entries skip the network
+    // entirely; stale entries render immediately and refresh silently.
+    const cached = promptDataCache.get(sessionId);
+    if (cached) {
+      setData(cached.data);
+      setError(null);
+      setLoading(false);
+      if (promptDataCache.isFresh(cached)) return;
+    } else {
+      setLoading(true);
+      setError(null);
+    }
     (async () => {
       try {
-        setLoading(true);
-        setError(null);
         const d = await taqwinDataService.getSessionPromptData(sessionId);
-        if (!cancelled) setData(d);
+        if (!cancelled) {
+          setData(d);
+          promptDataCache.set(sessionId, d);
+        }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        // a failed refresh keeps the cached view; only a cold failure
+        // replaces the screen with the error state
+        if (!cancelled && !cached) setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
