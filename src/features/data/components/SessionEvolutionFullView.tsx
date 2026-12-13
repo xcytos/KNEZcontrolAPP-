@@ -22,6 +22,9 @@ interface CachedSessionLoad {
   data: SessionFullData;
   promptSummary: { total: number; cycle: number; phase?: string } | null;
   allProjectSessions: any[];
+  /** P-055: tickets + improvised prompt versions feed the graph's
+   *  PROMPT/TICKET boundary layers. */
+  extras: { tickets: any[]; improvised: any[] };
 }
 const sessionLoadCache = createLoadCache<CachedSessionLoad>(60_000);
 
@@ -74,6 +77,12 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
   // P-031.2.3: prompt-based states (total prompts, cycle x/5, phase) for the
   // collapsed rail — loaded from sessions.session_state via prompt tracker.
   const [promptSummary, setPromptSummary] = useState<{ total: number; cycle: number; phase?: string } | null>(null);
+  // P-055: tickets + improvised prompt versions (v1 = iteration 0) for the
+  // graph's PROMPT / TICKET boundary layers.
+  const [promptExtras, setPromptExtras] = useState<{ tickets: any[]; improvised: any[] }>({
+    tickets: [],
+    improvised: [],
+  });
   // P-053.4: partial-load failures (documents/prompts/files/sessions) —
   // shown inline inside the Show menus of header + graph.
   const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
@@ -100,6 +109,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
       setSessionData(cached.data.data);
       setPromptSummary(cached.data.promptSummary);
       setAllProjectSessions(cached.data.allProjectSessions);
+      setPromptExtras(cached.data.extras || { tickets: [], improvised: [] });
       setLoadErrors(cached.errors || {});
       setError(null);
       setLoading(false);
@@ -120,6 +130,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
     let loadedProjectSessions: any[] = [];
     // P-050: prompt/cycle/state payload feeds the timeline merge below
     let promptPayload: { prompts?: any[]; cycles?: any[]; state?: any } | null = null;
+    // P-055: tickets + improvised versions ride along with the prompt payload
+    let loadedExtras: { tickets: any[]; improvised: any[] } = { tickets: [], improvised: [] };
     logger.info('session_timeline', 'Loading session', { sessionId, time: new Date().toISOString(), force, cached: !!cached });
     try {
       // spinner ONLY on a cold load — cached visits render instantly
@@ -152,6 +164,9 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         const pd = await taqwinDataService.getSessionPromptData(sessionId);
         const pt = pd.state?.prompt_tracker;
         promptPayload = pd;
+        // P-055: tickets + improvised prompt versions for the boundary layers
+        loadedExtras = { tickets: pd.tickets || [], improvised: pd.improvised || [] };
+        if (stillCurrent()) setPromptExtras(loadedExtras);
         loadedSummary = {
           total: pt?.total_prompts ?? pd.prompts?.length ?? 0,
           cycle: pt?.current_cycle ?? 0,
@@ -162,7 +177,9 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         logger.warn('session_timeline', 'Prompt summary load failed', { error: String(err) });
         errs.prompts = 'Prompt summary load failed';
         loadedSummary = null;
+        loadedExtras = { tickets: [], improvised: [] };
         if (stillCurrent()) setPromptSummary(null);
+        if (stillCurrent()) setPromptExtras(loadedExtras);
       }
       
       // Load all sessions from the same project for the graph
@@ -356,7 +373,12 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
       setLoadErrors(errs);
       sessionLoadCache.set(
         sessionId,
-        { data: fullData, promptSummary: loadedSummary, allProjectSessions: loadedProjectSessions },
+        {
+          data: fullData,
+          promptSummary: loadedSummary,
+          allProjectSessions: loadedProjectSessions,
+          extras: loadedExtras,
+        },
         errs,
       );
     } catch (err) {
@@ -562,8 +584,38 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
       });
   }, [sessionData]);
 
+  // P-055.2: IMPROVISED prompt versions — iteration_no 0 is "improvised v1"
+  // (i0), 1 is v2 … each keyed back to the raw prompt it derives from.
+  const graphImprovised = useMemo(
+    () =>
+      (promptExtras.improvised || []).map((it: any, i: number) => ({
+        id: `imp-${it.iteration_id ?? `${it.prompt_id ?? 'x'}-${it.iteration_no ?? i}-${i}`}`,
+        promptId: String(it.prompt_id || ''),
+        iterationNo: Number(it.iteration_no ?? i),
+        text: String(it.improvised_text ?? it.text ?? ''),
+        timestamp: String(it.created_at || ''),
+      })),
+    [promptExtras],
+  );
+
+  // P-055.2: TICKETS produced by each prompt — grouped into the TICKET
+  // boundary nested inside that prompt's PROMPT boundary.
+  const graphTickets = useMemo(
+    () =>
+      (promptExtras.tickets || []).map((t: any, i: number) => ({
+        id: `ticket-${t.ticket_id ?? i}`,
+        promptId: String(t.prompt_id || ''),
+        title: String(t.ticket_id || `TKT-${i + 1}`),
+        text: String(t.description || t.type || 'Ticket'),
+        status: String(t.status || ''),
+        priority: String(t.priority || ''),
+        timestamp: String(t.created_at || ''),
+      })),
+    [promptExtras],
+  );
+
   // ── P-044: header → top Toolbar (embedded hosts) ─────────────────────
-  // The full-view header (view tabs / Show filters / Export / Close)
+  // The full-view header (view tabs / Show filters / Export)
   // publishes into FullViewerContext.toolbarExtras while THIS instance's
   // lens is active; ownership-aware updates prevent the graph lens from
   // clobbering it (and vice versa). Modal hosts keep the inline header.
@@ -688,6 +740,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   checkpoints={sessionData.checkpoints}
                   graphEvents={graphEvents}
                   graphPrompts={graphPrompts}
+                  graphImprovised={graphImprovised}
+                  graphTickets={graphTickets}
                   cycleStats={promptSummary}
                   dataErrors={loadErrors}
                   projects={sessionData.session.project_id ? [{

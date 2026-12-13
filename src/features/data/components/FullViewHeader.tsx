@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Activity, Network, Download, MessageSquare } from 'lucide-react';
+import { Activity, Network, Download, MessageSquare } from 'lucide-react';
 import { EventTypeFilters, ExportFormat } from '../types/SessionFullViewTypes';
 import { ShowMenu } from './ShowMenu';
 
@@ -41,7 +41,9 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
   filters,
   onFilterChange,
   onExport,
-  onClose,
+  // P-055.1.2: the X/close icon is gone — ESC (modal) / the host's own
+  // chrome owns dismissal, so `onClose` stays in the props contract but is
+  // intentionally not destructured here.
   variant = 'page',
   sessionName,
   dataErrors,
@@ -94,30 +96,31 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
               title={sessionName}
             >
               <Activity className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-              <span className="text-sm font-medium truncate max-w-[200px]">{sessionName}</span>
+              <span className="text-sm font-medium">{sessionName}</span>
             </div>
           </>
         )}
+        {/* P-055.1.3: the Show button is CLIPPED to the LEFT side (right of
+            the tabs + session name) instead of floating in the centre. */}
+        {activeView === 'timeline' && (
+          <div className="ml-2 flex-shrink-0">
+            <ShowMenu
+              title="Show"
+              align="left"
+              items={FILTER_ITEMS.map(item => ({
+                key: item.key as string,
+                label: item.label,
+                color: item.color,
+                checked: filters[item.key],
+                onChange: (checked: boolean) => onFilterChange({ ...filters, [item.key]: checked }),
+                error: filterError(item.key) ?? null,
+              }))}
+            />
+          </div>
+        )}
       </div>
 
-      {/* Center: Show dropdown (timeline filters — shared forward-layer
-          logic with the relationship graph header, P-053.4) */}
-      {activeView === 'timeline' && (
-        <ShowMenu
-          title="Show"
-          align="center"
-          items={FILTER_ITEMS.map(item => ({
-            key: item.key as string,
-            label: item.label,
-            color: item.color,
-            checked: filters[item.key],
-            onChange: (checked: boolean) => onFilterChange({ ...filters, [item.key]: checked }),
-            error: filterError(item.key) ?? null,
-          }))}
-        />
-      )}
-
-      {/* Right: Export & Close */}
+      {/* Right: Export */}
       <div className="flex items-center gap-2">
         {/* Export Button with Dropdown */}
         <div className="relative">
@@ -157,15 +160,8 @@ export const FullViewHeader: React.FC<FullViewHeaderProps> = ({
           )}
         </div>
 
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="p-2 hover:bg-zinc-800 rounded transition-colors"
-          title="Close (ESC)"
-          aria-label="Close session view"
-        >
-          <X className="w-5 h-5 text-zinc-400" />
-        </button>
+        {/* P-055.1.2: the X/close icon was removed — dismissal is owned by
+            ESC (modal hosts) / the host chrome. */}
       </div>
     </>
   );

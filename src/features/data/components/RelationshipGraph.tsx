@@ -24,9 +24,15 @@ import { DocumentViewerNode, DOCLIST_VIEWER_W, DOCLIST_VIEWER_H } from './nodes/
 import { CheckpointNode } from './nodes/CheckpointNode';
 import { EventNode } from './nodes/EventNode';
 import { PromptNode } from './nodes/PromptNode';
+// P-055.2: boundary-layer containers + the improvised/ticket card families
+import { BoundaryNode } from './nodes/BoundaryNode';
+import { ImprovisedNode } from './nodes/ImprovisedNode';
+import { TicketNode } from './nodes/TicketNode';
 import { ObstacleAwareEdge } from './edges/ObstacleAwareEdge';
 import { resolveCollisionsAABB, evaluateGeometricAudit } from './layout/collisionSolver';
 import type { Rect } from './layout/collisionSolver';
+// P-055.2: CYCLE / PROMPT / TICKET / CHECKPOINT / DEV EVENTS boundary layers
+import { buildLensGroups, buildBoundaryLayers } from './layout/boundaries';
 import {
   ENGINE_META,
   ENGINE_CYCLE,
@@ -85,6 +91,11 @@ interface RelationshipGraphProps {
   /** P-051: prompts as first-class graph nodes — flexible teal rectangles
    *  anchored to the checkpoint they were processed before (dashed teal edge). */
   graphPrompts?: { id: string; timestamp: string; title?: string; data?: any }[];
+  /** P-055.2: improvised prompt versions (iteration_no 0 = "improvised v1")
+   *  — rendered inside their PROMPT boundary next to the raw prompt. */
+  graphImprovised?: { id: string; promptId: string; iterationNo: number; text: string; timestamp: string }[];
+  /** P-055.2: tickets produced by each prompt — nested TICKET boundary. */
+  graphTickets?: { id: string; promptId: string; title: string; text: string; status: string; priority: string; timestamp: string }[];
   /** P-052.3: floating cycle-stats HUD on the canvas. */
   cycleStats?: { total: number; cycle: number; phase?: string } | null;
   /** P-053.4: partial-load failures keyed by source (documents/prompts/
@@ -117,6 +128,10 @@ const nodeTypes = {
   checkpoint: CheckpointNode,
   event: EventNode,
   prompt: PromptNode,
+  // P-055.2: boundary containers render FIRST (zIndex -1, pointer-events none)
+  boundary: BoundaryNode,
+  improvised: ImprovisedNode,
+  ticket: TicketNode,
 };
 
 // P-038 Phase 4: obstacle-aware router for EVERY edge (module scope = stable)
@@ -201,6 +216,12 @@ export const estimatePromptHeight = (text: unknown): number => {
   return Math.max(PROMPT_MIN_H, 36 + lines * 14);
 };
 
+/** P-055.2: ticket card height — must match TicketNode.tsx (min-h 54). */
+export const estimateTicketHeight = (text: unknown): number => {
+  const lines = Math.max(1, Math.ceil(String(text ?? '').length / PROMPT_CHARS_PER_LINE));
+  return Math.max(54, 34 + lines * 14);
+};
+
 const estimateDocListHeight = (docCount: number, expanded = false): number => {
   if (docCount <= 0) return 0;
   const showAll = expanded || docCount <= DOCLIST_MAX_ROWS;
@@ -218,6 +239,13 @@ const nodeSize = (n: Node): { w: number; h: number } => {
   if (n.type === 'event') return { w: 170, h: 64 };
   // P-051: prompt blocks flex their height with the text (width fixed)
   if (n.type === 'prompt') return { w: PROMPT_W, h: estimatePromptHeight(n.data?.text) };
+  // P-055.2: improvised versions share prompt geometry; tickets flex too
+  if (n.type === 'improvised') return { w: PROMPT_W, h: estimatePromptHeight(n.data?.text) };
+  if (n.type === 'ticket') return { w: PROMPT_W, h: estimateTicketHeight(n.data?.text) };
+  // P-055.2: boundary containers carry their computed AABB (post-solver)
+  if (n.type === 'boundary') {
+    return { w: Number(n.data?.w) || 160, h: Number(n.data?.h) || 120 };
+  }
   // projectdoclist shares doclist geometry
   const docs = (n.data?.documents as unknown[]) || [];
   const expanded = !!n.data?.expanded;
@@ -744,6 +772,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   checkpoints,
   graphEvents,
   graphPrompts,
+  // P-055.2: improvised versions + tickets feed the PROMPT/TICKET boundaries
+  graphImprovised = [],
+  graphTickets = [],
   cycleStats,
   dataErrors,
   viewerSessionId,
@@ -752,9 +783,21 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [showProjects, setShowProjects] = usePersistedState('knez.graph.showProjects', true);
   const [showSessions, setShowSessions] = usePersistedState('knez.graph.showSessions', true);
-  const [showDocuments, setShowDocuments] = usePersistedState('knez.graph.showDocuments', false);
+  // P-054.3: documents ON by default in the evolution lens — the old
+  // `false` default (plus its stale persisted value) hid every doc-list.
+  // Key bumped to v2 so a previously persisted `false` cannot override.
+  const [showDocuments, setShowDocuments] = usePersistedState('knez.graph.showDocuments.v2', true);
   // P-051: prompts are a PRIMARY evolution-lens element — visible by default
   const [showPrompts, setShowPrompts] = usePersistedState('knez.graph.showPrompts', true);
+  // P-055.1.3: boundary-layer members get their own Show switches
+  const [showCheckpoints, setShowCheckpoints] = usePersistedState('knez.graph.showCheckpoints', true);
+  const [showEvents, setShowEvents] = usePersistedState('knez.graph.showEvents', true);
+  // P-055.1.3: per-version improvised visibility — key "1" = improvised v1
+  // (iteration_no 0); missing key = shown.
+  const [impVisible, setImpVisible] = usePersistedState<Record<string, boolean>>(
+    'knez.graph.impVisible',
+    {},
+  );
   const [orphanFilter, setOrphanFilter] = usePersistedState<'none' | 'sessions' | 'documents'>('knez.graph.orphanFilter', 'none');
   const [searchQuery, setSearchQuery] = useState('');
   // T-LAY-01 / P-038 Phase 3d: layout engine — org-chart tree, radial spider,
@@ -780,6 +823,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   const [detailEvent, setDetailEvent] = useState<TimelineEvent | null>(null);
   // P-050: nodes glowing as the "current location" after Locate is pressed
   const [locateIds, setLocateIds] = useState<string[]>([]);
+  // P-054.2: ONE cancellable blink timer — stacking setTimeouts per press
+  // left stale timers fighting the fresh glow.
+  const locateTimerRef = useRef<number | null>(null);
   // P-052.3: floating cycle-stats HUD popover
   const [cycleStatsOpen, setCycleStatsOpen] = useState(false);
 
@@ -826,11 +872,46 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             onNavigate: () => navRef.current.onNavigateToSession?.(sid, s.project_id || ''),
           },
         });
+        // P-054.3: the session's document box is part of the evolution lens —
+        // it used to be skipped entirely in viewer mode (only the main layout
+        // path created `doclist-` nodes), so documents were never visible.
+        const sessionDocs = allDocuments.filter(d => d.session_id === sid);
+        if (sessionDocs.length > 0) {
+          const isExpanded = expandedDocLists.has(sid);
+          nodes.push({
+            id: `doclist-${sid}`,
+            type: 'doclist',
+            // right of the session anchor — inside the doc side gap
+            position: { x: 40 + SESSION_W + DOCLIST_SIDE_GAP, y: 40 },
+            data: {
+              documents: sessionDocs,
+              expanded: isExpanded,
+              matched: false,
+              onToggleExpand: () => toggleDocListExpand(sid),
+              onOpenDocument: (docId: string) => {
+                const doc = sessionDocs.find(d => d.document_id === docId);
+                if (doc) {
+                  setDocViewer({ doc, sessionId: sid, projectId: s.project_id || '' });
+                  navRef.current.onNavigateToDocument?.(docId);
+                }
+              },
+            },
+          });
+          edges.push({
+            id: `edge-session-${sid}-doclist`,
+            source: `session-${sid}`,
+            target: `doclist-${sid}`,
+            type: 'step',
+            animated: false,
+            // P-038 Phase 4 (reference p2d): emerald dashed, no arrow
+            style: { stroke: '#10b981', strokeWidth: 1.5, strokeDasharray: '4 4' },
+          });
+        }
       }
       const viewerStats: GraphStats = {
         totalProjects: 0,
         totalSessions: s ? 1 : 0,
-        totalDocuments: 0,
+        totalDocuments: s ? allDocuments.filter(d => d.session_id === (s.session_id || s.id)).length : 0,
         orphanedSessions: 0,
         orphanedDocuments: 0,
       };
@@ -1553,16 +1634,174 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     };
   }, [displayNodes, checkpoints, graphEvents, graphPrompts, layoutMode, treeH]);
 
+  // P-055.2: improvised prompt versions (v1 = iteration_no 0) + ticket cards
+  // hang off the raw prompt they derive from — versions in a column UNDER the
+  // prompt, tickets in a stack to its RIGHT — then the whole set is re-solved
+  // so the new cards never overlap an existing one.
+  const lensContent = useMemo(() => {
+    const promptByRawId = new Map<string, Node>();
+    for (const n of finalNodes) {
+      if (n.type !== 'prompt') continue;
+      const pd = n.data?.promptData || {};
+      promptByRawId.set(String(pd.prompt_id ?? n.id.replace(/^prompt-/, '')), n);
+    }
+    if (promptByRawId.size === 0) return finalNodes;
+
+    const GAP = 28; // ≥ the solver's 24px pad — pre-satisfies clearance
+    const impByPrompt = new Map<string, typeof graphImprovised>();
+    for (const imp of graphImprovised) {
+      const list = impByPrompt.get(imp.promptId) || [];
+      list.push(imp);
+      impByPrompt.set(imp.promptId, list);
+    }
+    const tktByPrompt = new Map<string, typeof graphTickets>();
+    for (const tkt of graphTickets) {
+      const list = tktByPrompt.get(tkt.promptId) || [];
+      list.push(tkt);
+      tktByPrompt.set(tkt.promptId, list);
+    }
+
+    const extra: Node[] = [];
+    promptByRawId.forEach((pNode, rawId) => {
+      const pd = pNode.data?.promptData || {};
+      const num =
+        pd.prompt_number != null ? `P${String(pd.prompt_number).padStart(3, '0')}` : 'Prompt';
+      const imps = [...(impByPrompt.get(rawId) || [])].sort(
+        (a, b) => a.iterationNo - b.iterationNo,
+      );
+      let cursorY = pNode.position.y + estimatePromptHeight(pNode.data?.text) + GAP;
+      for (const imp of imps) {
+        const text = promptPreview(imp.text);
+        extra.push({
+          id: imp.id,
+          type: 'improvised',
+          position: { x: pNode.position.x, y: cursorY },
+          data: {
+            title: num,
+            text,
+            // display version: iteration_no 0 → v1
+            version: imp.iterationNo + 1,
+            timestamp: imp.timestamp,
+          },
+        } as Node);
+        cursorY += estimatePromptHeight(text) + GAP;
+      }
+      const tkts = tktByPrompt.get(rawId) || [];
+      let tY = pNode.position.y;
+      for (const tkt of tkts) {
+        const text = promptPreview(tkt.text);
+        extra.push({
+          id: tkt.id,
+          type: 'ticket',
+          position: { x: pNode.position.x + PROMPT_W + GAP, y: tY },
+          data: {
+            title: tkt.title,
+            text,
+            status: tkt.status,
+            priority: tkt.priority,
+            timestamp: tkt.timestamp,
+          },
+        } as Node);
+        tY += estimateTicketHeight(text) + GAP;
+      }
+    });
+    if (extra.length === 0) return finalNodes;
+    return resolveCollisionsAABB([...finalNodes, ...extra], nodeSize, 24, 80);
+  }, [finalNodes, graphImprovised, graphTickets]);
+
+  // P-055.2: which cards are actually on canvas — mirrors filteredNodes'
+  // toggle rules so a boundary never wraps a hole (toggled-off content).
+  const presentIds = useMemo(() => {
+    const orphanIdSet =
+      orphanFilter === 'sessions'
+        ? new Set(orphanSessionIds)
+        : orphanFilter === 'documents'
+        ? new Set(orphanDocumentIds)
+        : null;
+    const ids = new Set<string>();
+    for (const n of lensContent) {
+      if (n.type === 'project' && !showProjects) continue;
+      if (n.type === 'session' && !showSessions) continue;
+      if ((n.type === 'doclist' || n.type === 'projectdoclist') && !showDocuments) continue;
+      if (n.type === 'prompt' && !showPrompts) continue;
+      if (n.type === 'improvised') {
+        if (!showPrompts) continue;
+        if (impVisible[String(n.data?.version ?? '')] === false) continue;
+      }
+      if (n.type === 'ticket' && !showPrompts) continue;
+      if (n.type === 'checkpoint' && !showCheckpoints) continue;
+      if (n.type === 'event' && !showEvents) continue;
+      // orphan-only mode applies to EVERY card type (mirrors filteredNodes)
+      if (orphanIdSet && !orphanIdSet.has(n.id.replace(/^(session|doclist)-/, ''))) {
+        continue;
+      }
+      ids.add(n.id);
+    }
+    return ids;
+  }, [
+    lensContent,
+    showProjects,
+    showSessions,
+    showDocuments,
+    showPrompts,
+    showCheckpoints,
+    showEvents,
+    impVisible,
+    orphanFilter,
+    orphanSessionIds,
+    orphanDocumentIds,
+  ]);
+
+  // P-055.2: BOUNDARY LAYERS — CYCLE ⊇ n×PROMPT{primary}[raw, improvised]
+  // ⊇ TICKET{new node}; CHECKPOINT{secondary} ⊇ DEV EVENTS + the document
+  // box (already boundary-shaped → kept as direct content). Each rect is the
+  // AABB of its content so children always stay inside; siblings are pushed
+  // clear (rigid subtree translation) so containers never overlap.
+  const { nodes: boundaryNodes, content: layoutContent } = useMemo(() => {
+    const prompts = lensContent.filter(n => n.type === 'prompt');
+    const doclists = lensContent
+      .filter(n => n.type === 'doclist')
+      .map(n => {
+        const docs = (n.data?.documents as unknown[]) as { created_at?: string }[];
+        let ts = '';
+        for (const d of docs || []) {
+          const t = String(d.created_at || '');
+          if (t && (!ts || t > ts)) ts = t;
+        }
+        return { id: n.id, timestamp: ts };
+      });
+    const groups = buildLensGroups({
+      presentIds,
+      prompts,
+      improvised: graphImprovised,
+      tickets: graphTickets,
+      checkpoints: checkpoints || [],
+      events: graphEvents || [],
+      doclists,
+    });
+    // The session is the layout anchor — intruding boundaries get pushed out
+    // of ITS space instead of shoving the anchor away.
+    const immovableIds = new Set(
+      lensContent.filter(n => n.type === 'session').map(n => n.id),
+    );
+    return buildBoundaryLayers(lensContent, groups, nodeSize, {
+      immovableIds,
+      presentIds,
+    });
+  }, [lensContent, presentIds, graphImprovised, graphTickets, checkpoints, graphEvents]);
+
   // P-038 Phase 4: every edge routes through the obstacle-aware custom type;
   // obstacle rects (post-solver, top-left) ride along on edge data — the same
   // array reference on every edge keeps memo cost flat.
   // T-EDGE-FIX: re-attach handles against FINAL (post-AABB-solver) positions —
   // displayEdges was computed pre-solver, so focus/zoom used stale handle sides.
   const finalEdges = useMemo(() => {
-    const reattached = attachEdgeHandles(displayEdges, finalNodes);
+    // P-055.2: re-attach against the post-separation content (boundaries are
+    // containers — never obstacles, edges cross them freely by design).
+    const reattached = attachEdgeHandles(displayEdges, layoutContent);
     const base =
       checkpointEdges.length > 0 ? [...reattached, ...checkpointEdges] : reattached;
-    const obstacles: Rect[] = finalNodes.map(n => {
+    const obstacles: Rect[] = layoutContent.map(n => {
       const { w, h } = nodeSize(n);
       return { id: n.id, x: n.position.x, y: n.position.y, w, h };
     });
@@ -1588,7 +1827,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         data: { ...(e.data || {}), obstacles },
       };
     });
-  }, [displayEdges, checkpointEdges, finalNodes]);
+  }, [displayEdges, checkpointEdges, layoutContent]);
 
   // --- Document viewer node: nearest empty space + edges + fit targets ---
   const findNearestEmptySlot = useCallback(
@@ -1629,16 +1868,19 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   );
 
   const nodesWithViewer = useMemo(() => {
-    if (!docViewer) return finalNodes;
+    // P-055.2: boundary containers FIRST (they paint behind via zIndex -1),
+    // then the content cards they wrap.
+    const base: Node[] = [...boundaryNodes, ...layoutContent];
+    if (!docViewer) return base;
     const sid = docViewer.sessionId;
     const anchor =
-      finalNodes.find(n => n.id === `doclist-${sid}`) ||
-      finalNodes.find(n => n.id === `session-${sid}`);
-    if (!anchor) return finalNodes;
+      layoutContent.find(n => n.id === `doclist-${sid}`) ||
+      layoutContent.find(n => n.id === `session-${sid}`);
+    if (!anchor) return base;
     const aw = nodeSize(anchor);
     const slot = findNearestEmptySlot(
       { x: anchor.position.x, y: anchor.position.y, w: aw.w, h: aw.h },
-      finalNodes,
+      layoutContent,
     );
     const viewerNode: Node = {
       id: `docviewer-${docViewer.doc.document_id}`,
@@ -1650,8 +1892,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         onClose: () => setDocViewer(null),
       },
     };
-    return [...finalNodes, viewerNode];
-  }, [finalNodes, docViewer, findNearestEmptySlot]);
+    return [...base, viewerNode];
+  }, [boundaryNodes, layoutContent, docViewer, findNearestEmptySlot]);
 
   const edgesWithViewer = useMemo(() => {
     if (!docViewer) return finalEdges;
@@ -1678,10 +1920,14 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       },
     ];
     const withObs = attachEdgeHandles([...finalEdges, ...extra], nodesWithViewer);
-    const obstacles: Rect[] = nodesWithViewer.map(n => {
-      const { w, h } = nodeSize(n);
-      return { id: n.id, x: n.position.x, y: n.position.y, w, h };
-    });
+    // P-055.2: boundary containers are NOT obstacles — edges cross them by
+    // design (their content is what must be routed around).
+    const obstacles: Rect[] = nodesWithViewer
+      .filter(n => n.type !== 'boundary')
+      .map(n => {
+        const { w, h } = nodeSize(n);
+        return { id: n.id, x: n.position.x, y: n.position.y, w, h };
+      });
     return withObs.map(e => {
       const style = { ...(e.style || {}) };
       if (e.target.startsWith('doclist-') || e.source.startsWith('doclist-') || e.target.startsWith('pdoclist-') || e.source.startsWith('pdoclist-')) {
@@ -1699,10 +1945,12 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   }, [finalEdges, nodesWithViewer, docViewer]);
 
   // P-038 Phase 5: live geometric audit (toggle via the controls bar)
+  // P-055.2: audited on the CONTENT cards — boundaries contain their children
+  // by design, so counting them would report every group as an "overlap".
   const [auditOn, setAuditOn] = useState(false);
   const audit = useMemo(
-    () => (auditOn ? evaluateGeometricAudit(finalNodes, nodeSize, finalEdges.length) : null),
-    [auditOn, finalNodes, finalEdges],
+    () => (auditOn ? evaluateGeometricAudit(layoutContent, nodeSize, finalEdges.length) : null),
+    [auditOn, layoutContent, finalEdges],
   );
 
   // P-038 Phase 3d: auto-engine — data-shape stats from the base layout
@@ -1934,9 +2182,11 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     // P-053.1: Locate is a FULL VIEW of the whole graph — not a zoom into a
     // subset. Fitting every node keeps all prompts visible (incl. the last
     // 7) under hybrid and the other patterns; the low minZoom guarantees it
-    // even on large canvases. The glow BLINKS on EVERY prompt node, not
-    // just the latest one.
-    const promptNodes = showPrompts ? all.filter(n => n.type === 'prompt') : [];
+    // even on large canvases. The glow BLINKS on EVERY prompt node (raw AND
+    // improvised forms), not just the latest one.
+    const promptNodes = showPrompts
+      ? all.filter(n => n.type === 'prompt' || n.type === 'improvised')
+      : [];
     let glowIds: string[];
     if (promptNodes.length > 0) {
       glowIds = promptNodes.map(n => n.id);
@@ -1950,11 +2200,60 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       glowIds = all.filter(n => !!n.data?.latest).map(n => n.id);
     }
     setLocateIds(glowIds);
-    window.setTimeout(
-      () => setLocateIds(prev => prev.filter(id => !glowIds.includes(id))),
+    // P-054.2: cancel the previous blink window instead of stacking timers
+    if (locateTimerRef.current != null) window.clearTimeout(locateTimerRef.current);
+    locateTimerRef.current = window.setTimeout(
+      () => {
+        locateTimerRef.current = null;
+        setLocateIds(prev => prev.filter(id => !glowIds.includes(id)));
+      },
       5000,
     );
-    instance.fitView({ nodes: all, duration: 500, padding: 0.2, minZoom: 0.02, maxZoom: 1.25 });
+
+    // P-054.1: DETERMINISTIC viewport. ReactFlow's fitView silently no-ops
+    // when the d3 store hasn't initialized (nodesInitialized false / hidden
+    // 0×0 canvas), which is why Locate never moved the view. Compute the
+    // AABB ourselves and drive setViewport directly — it doesn't depend on
+    // fitView's internal readiness checks.
+    const box = canvasRef.current;
+    if (!box) return;
+    const cw = box.clientWidth;
+    const ch = box.clientHeight;
+    if (cw < 10 || ch < 10) return; // hidden lens — refit effect handles it
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of all) {
+      if (n.hidden) continue;
+      const { w, h } = nodeSize(n);
+      if (n.position.x < minX) minX = n.position.x;
+      if (n.position.y < minY) minY = n.position.y;
+      if (n.position.x + w > maxX) maxX = n.position.x + w;
+      if (n.position.y + h > maxY) maxY = n.position.y + h;
+    }
+    if (!Number.isFinite(minX)) return;
+    const contentW = Math.max(1, maxX - minX);
+    const contentH = Math.max(1, maxY - minY);
+    const PADDING = 0.2;
+    const rawZoom = Math.min(
+      (cw * (1 - 2 * PADDING)) / contentW,
+      (ch * (1 - 2 * PADDING)) / contentH,
+    );
+    const zoom = Math.max(0.02, Math.min(1.25, rawZoom));
+    const viewport = {
+      x: cw / 2 - (minX + contentW / 2) * zoom,
+      y: ch / 2 - (minY + contentH / 2) * zoom,
+      zoom,
+    };
+    // Double-rAF: ReactFlow may still be flushing the latest node sync /
+    // transform on this tick — apply after the paint settles.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const inst = rfInstanceRef.current;
+        if (inst) inst.setViewport(viewport, { duration: 500 });
+      });
+    });
   }, [viewerSessionId, showPrompts]);
 
   // P-034: the controls content is shared — rendered inside the internal
@@ -1968,14 +2267,25 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     documents: dataErrors?.documents,
     prompts:
       dataErrors?.prompts || (showPrompts && !graphPrompts ? 'Prompt data not loaded' : undefined),
+    // P-055.1.3: dev events ride the file-change/timeline payload
+    events: dataErrors?.files,
   };
+
+  // P-055.1.3: improvised versions present in this session — v1 = iteration 0
+  const impVersions = useMemo(() => {
+    const set = new Set<number>();
+    for (const imp of graphImprovised) set.add(imp.iterationNo + 1);
+    return [...set].sort((a, b) => a - b);
+  }, [graphImprovised]);
 
   const controlsContent = (
     <>
       <div className="flex items-center gap-4">
         {/* P-053.4: all node check items live in ONE Show button (switch per
             node, error display inline) — shared logic with FullViewHeader.
-            Session viewer keeps Prompts only (graph shows one session). */}
+            P-055.1.3: node list ORDER = prompt (grouped: raw prompt,
+            improvised v1…) → checkpoint → dev event → document; scope items
+            (projects/sessions) stay ahead of the evolution-lens block. */}
         <ShowMenu
           title="Show"
           align="left"
@@ -1998,22 +2308,47 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                     checked: showSessions,
                     onChange: setShowSessions,
                   },
-                  {
-                    key: 'documents',
-                    label: 'Documents',
-                    color: 'text-pink-400',
-                    checked: showDocuments,
-                    onChange: setShowDocuments,
-                  },
                 ]),
-            // P-051: prompts toggle stays available in session-viewer mode —
-            // prompts are a primary evolution-lens element, not a scope filter.
+            // ── PROMPT group: raw prompt → improvised v1, v2, … ──
             {
               key: 'prompts',
-              label: 'Prompts',
+              label: 'Raw prompt',
               color: 'text-teal-400',
               checked: showPrompts,
               onChange: setShowPrompts,
+              groupLabel: 'Prompt',
+            },
+            ...impVersions.map(v => ({
+              key: `imp-v${v}`,
+              label: `Improvised v${v}`,
+              color: 'text-violet-400',
+              checked: showPrompts && impVisible[String(v)] !== false,
+              onChange: (checked: boolean) =>
+                setImpVisible(prev => ({ ...prev, [String(v)]: checked })),
+              groupLabel: 'Prompt',
+              indent: 1,
+            })),
+            // ── boundary-layer members ──
+            {
+              key: 'checkpoints',
+              label: 'Checkpoint',
+              color: 'text-amber-400',
+              checked: showCheckpoints,
+              onChange: setShowCheckpoints,
+            },
+            {
+              key: 'events',
+              label: 'Dev event',
+              color: 'text-orange-400',
+              checked: showEvents,
+              onChange: setShowEvents,
+            },
+            {
+              key: 'documents',
+              label: 'Document',
+              color: 'text-pink-400',
+              checked: showDocuments,
+              onChange: setShowDocuments,
             },
           ]}
         />
@@ -2195,7 +2530,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, showPrompts, dataErrors, graphPrompts, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
+  }, [onExternalControls, stats, viewerSessionId, showProjects, showSessions, showDocuments, showPrompts, showCheckpoints, showEvents, impVisible, impVersions, dataErrors, graphPrompts, searchQuery, layoutMode, sessionMode, orphanFilter, onSessionModeChange, autoEngine, scoreboardOn, treeOrient, autoResult.reason, auditOn]);
 
   // Filter nodes based on toggle state
   const filteredNodes = useMemo(() => {
@@ -2209,14 +2544,19 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     const q = searchQuery.trim().toLowerCase();
     const matchSet = new Set<string>();
     if (q) {
-      initialNodes.forEach(n => {
+      // P-055.2: search the LIVE node set — `initialNodes` is only the base
+      // data layer, so prompt-family cards (raw/improvised/ticket) never
+      // reached the haystack through it.
+      nodes.forEach(n => {
         const hay =
           n.type === 'project'
             ? `${n.data.project.project_name} ${n.data.project.project_id}`
             : n.type === 'session'
             ? `${n.data.session.name} ${n.data.session.display_id}`
-            : n.type === 'prompt'
+            : n.type === 'prompt' || n.type === 'improvised'
             ? `${n.data.title || ''} ${n.data.text || ''}`
+            : n.type === 'ticket'
+            ? `${n.data.title || ''} ${n.data.text || ''} ${n.data.status || ''} ${n.data.priority || ''}`
             : (n.data.documents || [])
                 .map((d: { title: string; doc_type: string }) => `${d.title} ${d.doc_type}`)
                 .join(' ');
@@ -2240,6 +2580,21 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if (node.type === 'projectdoclist' && !showDocuments) return false;
         // P-051: prompt blocks follow their own toggle (default on)
         if (node.type === 'prompt' && !showPrompts) return false;
+        // P-055.2: improvised versions + tickets ride the prompt switch, and
+        // every improvised version keeps its own Show switch (missing key =
+        // shown). They fall through to the orphan rule below like prompts do.
+        if (node.type === 'improvised') {
+          if (!showPrompts) return false;
+          if (impVisible[String(node.data?.version ?? '')] === false) return false;
+        }
+        if (node.type === 'ticket' && !showPrompts) return false;
+        // P-055.1.3: boundary-layer members get their own switches
+        if (node.type === 'checkpoint' && !showCheckpoints) return false;
+        if (node.type === 'event' && !showEvents) return false;
+        // P-055.2: boundary containers only exist for groups whose members
+        // are visible (presentIds mirrors these rules) — always render them
+        // and never let the orphan prefix-strip touch `bnd-*` ids.
+        if (node.type === 'boundary') return true;
         // Document viewer nodes always render when open (independent of docs toggle)
         if (node.type === 'docviewer') return true;
         // Orphan-only mode: keep only the orphaned entities themselves
@@ -2264,7 +2619,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         }
         return next;
       });
-  }, [nodes, showProjects, showSessions, showDocuments, showPrompts, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, initialNodes, highlightIds, selectedNode, locateIds]);
+  }, [nodes, showProjects, showSessions, showDocuments, showPrompts, showCheckpoints, showEvents, impVisible, orphanFilter, orphanSessionIds, orphanDocumentIds, searchQuery, highlightIds, selectedNode, locateIds]);
 
   const filteredEdges = useMemo(() => {
     // Only show edges where both source and target nodes are visible
@@ -2512,6 +2867,11 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               if (node.type === 'projectdoclist') return '#c084fc';
               if (node.type === 'checkpoint') return '#f59e0b';
               if (node.type === 'event') return '#fb923c';
+              // P-055.2: boundary containers + prompt-family families
+              if (node.type === 'boundary') return '#3f3f46';
+              if (node.type === 'improvised') return '#8b5cf6';
+              if (node.type === 'ticket') return '#f472b6';
+              if (node.type === 'prompt') return '#14b8a6';
               return '#27272a';
             }}
             maskColor="rgba(0, 0, 0, 0.6)"

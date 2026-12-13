@@ -22,6 +22,13 @@ export interface ShowMenuItem {
   onChange: (checked: boolean) => void;
   /** inline error for this item (merged with `errors[key]`) */
   error?: string | null;
+  /** P-055.1.3: section heading rendered ABOVE this item (non-interactive).
+   *  A new heading is emitted whenever the value differs from the previous
+   *  item's, so consecutive items sharing a group collapse under one header. */
+  groupLabel?: string;
+  /** P-055.1.3: indent steps for grouped children (raw prompt → improvised
+   *  v1, v2, … are nested under their group heading). */
+  indent?: number;
 }
 
 interface ShowMenuProps {
@@ -135,14 +142,30 @@ export const ShowMenu: React.FC<ShowMenuProps> = ({
                 transform: align === 'center' ? 'translateX(-50%)' : undefined,
               }}
             >
-              {items.map(item => {
+              {items.map((item, idx) => {
                 const err = itemError(item);
+                // P-055.1.3: emit a section heading when the group changes —
+                // the ordered list reads prompt → checkpoint → dev event →
+                // document, with raw/improvised children nested under Prompt.
+                const prevGroup = idx > 0 ? items[idx - 1].groupLabel : undefined;
+                const showGroup =
+                  !!item.groupLabel && item.groupLabel !== prevGroup;
+                const indent = Math.max(0, item.indent ?? 0);
                 return (
                   <div key={item.key} className="px-1">
+                    {showGroup && (
+                      <div
+                        className="px-2.5 pt-2 pb-1 text-[10px] font-mono uppercase tracking-widest text-zinc-500"
+                        role="presentation"
+                      >
+                        {item.groupLabel}
+                      </div>
+                    )}
                     <button
                       role="menuitemcheckbox"
                       aria-checked={item.checked}
                       onClick={() => handleToggle(item)}
+                      style={indent ? { paddingLeft: 10 + indent * 12 } : undefined}
                       className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors ${
                         item.checked
                           ? 'text-zinc-100 hover:bg-zinc-700'

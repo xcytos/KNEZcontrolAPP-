@@ -548,6 +548,10 @@ export class TaqwinDataService {
     cycles: any[];
     tickets: any[];
     state: any | null;
+    /** P-055: improvised prompt versions (iteration_no 0 = "v1") grouped
+     *  under their raw prompt — the graph renders them inside the PROMPT
+     *  boundary alongside the raw text. */
+    improvised: any[];
   }> {
     if (!this.dbPath) {
       throw new Error('Database path not set');
@@ -567,11 +571,16 @@ export class TaqwinDataService {
       }
     };
 
-    const [prompts, cycles, tickets, stateRows] = await Promise.all([
+    const [prompts, cycles, tickets, stateRows, improvised] = await Promise.all([
       query(`SELECT * FROM prompts WHERE session_id = '${sid}' ORDER BY prompt_number ASC`),
       query(`SELECT * FROM cycles WHERE session_id = '${sid}' ORDER BY cycle_number ASC`),
       query(`SELECT * FROM tickets WHERE session_id = '${sid}' ORDER BY created_at ASC`),
       query(`SELECT session_state FROM sessions WHERE session_id = '${sid}'`),
+      // P-055: iteration_no 0 is "improvised v1" (i0), 1 = v2, …
+      query(
+        `SELECT * FROM improvised_prompts WHERE session_id = '${sid}' ` +
+          `ORDER BY prompt_id ASC, iteration_no ASC`,
+      ),
     ]);
 
     let state: any = null;
@@ -583,7 +592,7 @@ export class TaqwinDataService {
         state = null;
       }
     }
-    return { prompts, cycles, tickets, state };
+    return { prompts, cycles, tickets, state, improvised };
   }
 
   /**
