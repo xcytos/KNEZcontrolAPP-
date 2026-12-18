@@ -1,19 +1,41 @@
 /**
- * UI Labeller v4 - DevTools-style Element Inspector
- * Clean hover-only inspection with click-to-copy
- * No overlay clutter, no config fetch, works across navigation
+ * UI Labeller v6.0 (GLOBAL) — DevTools-style Element Inspector
+ * One floating icon → inspect → click → bar: Resize · Copy code · Copy name
+ * Part of the v6.0 suite: app-config.js + element-naming.js + ui-labeller.js + resizer.js
  */
 
 (function() {
   'use strict';
 
-  console.log('[UI Labeller v4] Initializing...');
+  // Idempotency: never double-init (script re-injection, HMR)
+  if (window.__uiLab) return;
+  window.__uiLab = true;
 
-  // Simple inline config
-  const config = {
-    enabled: true,
-    hotkey: 'ctrl+shift+d'
-  };
+  console.log('[UI Labeller v6.0] Initializing...');
+
+  // Config: defaults merged with per-app window.UILabConfig (app-config.js)
+  const config = Object.assign(
+    { enabled: true, hotkey: 'ctrl+shift+d', resizeHotkey: 'ctrl+shift+r' },
+    window.UILabConfig || {}
+  );
+
+  // ── Configurable hotkeys ("ctrl+shift+d" style specs) ─────────
+  const HOTKEY_MODS = ['ctrl', 'control', 'shift', 'alt', 'meta', 'cmd'];
+  function parseHotkey(spec) {
+    const parts = String(spec || '').toLowerCase().split('+').map((p) => p.trim());
+    return {
+      ctrl: parts.includes('ctrl') || parts.includes('control'),
+      shift: parts.includes('shift'),
+      alt: parts.includes('alt'),
+      meta: parts.includes('meta') || parts.includes('cmd'),
+      key: parts.filter((p) => !HOTKEY_MODS.includes(p)).pop() || '',
+    };
+  }
+  function hotkeyMatches(e, h) {
+    return e.ctrlKey === h.ctrl && e.shiftKey === h.shift &&
+      e.altKey === h.alt && e.metaKey === h.meta &&
+      String(e.key || '').toLowerCase() === h.key;
+  }
 
   // ElementInspector - DevTools-style element picker
   class ElementInspector {
@@ -30,6 +52,7 @@
       this.createOverlays();
       this.setupKeyboard();
       this.setupNavigation();
+      this.setupDebugEvents();
     }
 
     createOverlays() {
@@ -123,22 +146,195 @@
       `;
       this.statusEl.textContent = '🎯 Inspector Active - Hover over elements';
       this.statusEl.onclick = () => this.stop();
-      
+
+      // ── Properties bar — appears after clicking an element ──
+      // Single bar for both tools: Resize (opens overlay) · Copy code · Copy name
+      this.bar = document.createElement('div');
+      this.bar.id = 'uilab-bar';
+      this.bar.setAttribute('data-uilab-ui', '');
+      this.bar.style.cssText = `
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2147483647;
+        display: none;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: calc(100vw - 120px);
+        padding: 8px 14px;
+        background: rgba(15, 23, 42, 0.96);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        border-radius: 999px;
+        color: #e2e8f0;
+        font: 12px/1.4 system-ui, sans-serif;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(8px);
+      `;
+      const barBtn = (act, label, bg, fg) =>
+        `<button type="button" data-act="${act}" style="all:unset;cursor:pointer;padding:5px 12px;border-radius:999px;font-size:11px;font-weight:600;background:${bg};color:${fg}">${label}</button>`;
+      this.bar.innerHTML = `
+        <span id="uilab-bar-name" style="font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title=""></span>
+        <span id="uilab-bar-dims" style="color:#7dd3fc;font-family:ui-monospace,monospace;font-size:11px"></span>
+        <span id="uilab-bar-msg" style="display:none;color:#4ade80;font-size:11px"></span>
+        ${barBtn('resize', 'Resize', '#0ea5e9', '#fff')}
+        ${barBtn('code', 'Copy code', 'rgba(148,163,184,0.18)', '#cbd5e1')}
+        ${barBtn('name', 'Copy name', 'rgba(148,163,184,0.18)', '#cbd5e1')}
+        ${barBtn('close', '×', 'transparent', '#94a3b8')}
+      `;
+      this.barName = this.bar.querySelector('#uilab-bar-name');
+      this.barDims = this.bar.querySelector('#uilab-bar-dims');
+      this.barMsg = this.bar.querySelector('#uilab-bar-msg');
+      this.selectedEl = null;
+      this.selectedRoute = '';
+      this.bar.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        const act = btn.dataset.act;
+        if (act === 'close') {
+          this.hideBar();
+          if (window.UILabResizer && window.UILabResizer.clear) window.UILabResizer.clear();
+          return;
+        }
+        const el = this.selectedEl;
+        if (!el) return;
+        if (act === 'resize') {
+          if (window.UILabResizer && window.UILabResizer.toggleOverlay) {
+            // Prime in case the element was clicked before resizer.js loaded
+            // (store makes this idempotent — never resets before/after data)
+            if (this.selectedEl && typeof window.UILabResizer.select === 'function') {
+              window.UILabResizer.select(this.selectedEl);
+            }
+            window.UILabResizer.toggleOverlay();
+            // Resize on → the inspect overlay must be visible
+            // (re-start inspect if the user had toggled it off)
+            if (window.UILabResizer.isOverlayOn && window.UILabResizer.isOverlayOn() &&
+                window.uiLabeller && typeof window.uiLabeller.start === 'function' &&
+                typeof window.uiLabeller.isActive === 'function' && !window.uiLabeller.isActive()) {
+              window.uiLabeller.start();
+            }
+          } else {
+            this.flashMsg('Resize unavailable — hard refresh (Ctrl+Shift+R)');
+          }
+          return;
+        }
+        if (act === 'code') {
+          let html = '';
+          try { html = el.outerHTML || ''; } catch (err) { html = ''; }
+          if (html.length > 40000) html = html.slice(0, 40000) + '\n<!-- truncated -->';
+          this.copyTo(html, '✓ Copied code');
+          return;
+        }
+        if (act === 'name') {
+          this.copyTo(this.selectedRoute || '', '✓ Copied name');
+        }
+      });
+
       document.body.appendChild(this.highlightEl);
       document.body.appendChild(this.labelEl);
       document.body.appendChild(this.toggleBtn);
       document.body.appendChild(this.statusEl);
+      document.body.appendChild(this.bar);
+    }
+
+    // ── Properties bar control ────────────────────────────────
+    showBar(el) {
+      if (!this.bar) return;
+      let info = null;
+      try {
+        info = (window.UILabNaming && window.UILabNaming.identify)
+          ? window.UILabNaming.identify(el)
+          : this.getInfo(el);
+      } catch (err) { info = null; }
+      if (!info) info = this.getInfo(el);
+      this.selectedEl = el;
+      const name = info.componentPath || info.componentName || ('<' + (info.tag || '?') + '>');
+      this.selectedRoute = name;
+      this.barName.textContent = name;
+      this.barName.title = [name, info.fileLocation, location.pathname].filter(Boolean).join('  ·  ');
+      const d = info.dimensions;
+      this.barDims.textContent = d
+        ? d.width + '×' + d.height
+        : (info.width != null ? info.width + '×' + info.height : '');
+      this.barMsg.style.display = 'none';
+      this.bar.style.display = 'flex';
+      // Pin the inspect overlay to the new selection immediately
+      if (this.isActive) {
+        this.hoveredElement = el;
+        this.showHighlight(el);
+      }
+    }
+
+    hideBar() {
+      if (!this.bar) return;
+      this.bar.style.display = 'none';
+      this.selectedEl = null;
+      this.selectedRoute = '';
+    }
+
+    flashMsg(msg) {
+      this.barMsg.textContent = msg;
+      this.barMsg.style.display = 'inline';
+      clearTimeout(this._msgTimer);
+      this._msgTimer = setTimeout(() => { this.barMsg.style.display = 'none'; }, 1800);
+    }
+
+    copyTo(text, msg) {
+      const show = () => this.flashMsg(msg);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(show).catch(() => window.prompt(msg, text));
+      } else {
+        window.prompt(msg, text);
+      }
+    }
+
+    setupDebugEvents() {
+      // Resize overlay / viewport reset cleared the selection → drop the bar too
+      window.addEventListener('uilab:reset', () => this.hideBar());
+      // Live dimensions from the resize overlay → keep bar in sync
+      window.addEventListener('uilab:sel-dims', (e) => {
+        if (this.bar && this.bar.style.display !== 'none' && e.detail) {
+          this.barDims.textContent = e.detail.w + '×' + e.detail.h;
+        }
+      });
+      // Exact file:line resolved in background → upgrade hover label + bar in place
+      window.addEventListener('uilab:source-resolved', (e) => {
+        const d = e.detail;
+        if (!d || !d.location) return;
+        if (this.hoveredElement && this.labelEl && this.labelEl.style.display !== 'none') {
+          const info = this.getInfo(this.hoveredElement);
+          if (info && (info.componentName === d.name || (info.componentPath || '').includes(d.name))) {
+            this.labelEl.innerHTML = this.formatLabel(info);
+          }
+        }
+        if (this.selectedEl && this.bar && this.bar.style.display !== 'none') {
+          const info = this.getInfo(this.selectedEl);
+          if (info && (info.componentName === d.name || (info.componentPath || '').includes(d.name))) {
+            this.barName.title = [info.componentPath, info.fileLocation, location.pathname]
+              .filter(Boolean).join('  ·  ');
+          }
+        }
+      });
     }
 
     setupKeyboard() {
+      const hk = parseHotkey(config.hotkey);
       document.addEventListener('keydown', (e) => {
-        if (e.ctrlKey && e.shiftKey && e.key === 'D') {
+        if (hotkeyMatches(e, hk)) {
           e.preventDefault();
           this.toggle();
         }
-        if (e.key === 'Escape' && this.isActive) {
-          e.preventDefault();
-          this.stop();
+        // Escape: full reset — stop inspect + close bar + clear selection/overlay
+        if (e.key === 'Escape') {
+          const barOpen = this.bar && this.bar.style.display !== 'none';
+          if (this.isActive || barOpen) {
+            e.preventDefault();
+            this.stop();
+            this.hideBar();
+            if (window.UILabResizer && window.UILabResizer.clear) window.UILabResizer.clear();
+          }
         }
       });
     }
@@ -149,6 +345,8 @@
       new MutationObserver(() => {
         if (location.href !== lastUrl) {
           lastUrl = location.href;
+          this.hideBar();
+          if (window.UILabResizer && window.UILabResizer.clear) window.UILabResizer.clear();
           if (this.isActive) {
             this.stop();
             setTimeout(() => this.start(), 100);
@@ -157,6 +355,8 @@
       }).observe(document.body, { childList: true, subtree: true });
       
       window.addEventListener('popstate', () => {
+        this.hideBar();
+        if (window.UILabResizer && window.UILabResizer.clear) window.UILabResizer.clear();
         if (this.isActive) {
           this.stop();
           setTimeout(() => this.start(), 100);
@@ -182,7 +382,13 @@
       
       document.addEventListener('mousemove', this.onMouseMove, true);
       document.addEventListener('click', this.onClick, true);
-      
+
+      // A selection may already exist (e.g. Resize turned on while inspect was off)
+      if (this.selectedEl) {
+        this.hoveredElement = this.selectedEl;
+        this.showHighlight(this.selectedEl);
+      }
+
       console.log('[UI Labeller] Started - Hover over elements to inspect');
     }
 
@@ -207,28 +413,40 @@
     handleMouseMove(e) {
       const target = e.target;
       
-      // Skip our own elements
-      if (target.id?.startsWith('uilab-') || 
-          target.closest('[id^="uilab-"]')) {
+      // Skip our own elements + the shared resizer/properties bar UI
+      if (target.id?.startsWith('uilab-') ||
+          target.closest('[id^="uilab-"]') ||
+          target.closest('[data-uilab-ui]')) {
         return;
       }
-      
-      if (target === this.hoveredElement) return;
-      
-      this.hoveredElement = target;
-      this.showHighlight(target);
+
+      // Once an element is selected the overlay stays pinned to it —
+      // it no longer free-follows the cursor like the pre-selection hover.
+      const hasSel = this.bar && this.bar.style.display !== 'none' && this.selectedEl;
+      const el = hasSel ? this.selectedEl : target;
+      if (el === this.hoveredElement) return;
+
+      this.hoveredElement = el;
+      this.showHighlight(el);
     }
 
     handleClick(e) {
+      const target = e.target;
+
+      // Skip our own UI FIRST (bar, label, status, resizer overlay) so its
+      // buttons/sliders keep receiving clicks — then block page navigation.
+      if (target.id?.startsWith('uilab-') || target.closest('[id^="uilab-"]') ||
+          target.closest('[data-uilab-ui]')) return;
+
       e.preventDefault();
       e.stopPropagation();
-      
-      const target = e.target;
-      
-      // Skip our own elements
-      if (target.id?.startsWith('uilab-')) return;
-      
-      this.copyElementInfo(target);
+
+      // Always open the properties bar — Copy code / Copy name work standalone.
+      // Prime the resize overlay's selection only when its service is loaded.
+      if (window.UILabResizer && typeof window.UILabResizer.select === 'function') {
+        window.UILabResizer.select(target);
+      }
+      this.showBar(target);
     }
 
     showHighlight(el) {
@@ -281,7 +499,12 @@
     getInfo(el) {
       const rect = el.getBoundingClientRect();
       const tag = el.tagName.toLowerCase();
-      
+
+      // Prefer shared naming module (single source of truth with resizer)
+      const naming = window.UILabNaming && window.UILabNaming.identify
+        ? window.UILabNaming.identify(el)
+        : null;
+
       let componentName = null;
       let fileLocation = null;
       let componentChain = [];
@@ -322,20 +545,31 @@
       if (!componentName || componentName === tag) {
         componentName = `<${tag}>`;
       }
-      
+
+      // STRATEGY 0 (override): shared naming module wins when it found a real name
+      if (naming && naming.componentName && naming.componentName !== `<${tag}>`) {
+        componentName = naming.componentName;
+        if (naming.fileLocation) fileLocation = naming.fileLocation;
+      }
+
       // Get computed styles for color metrics
       const styles = window.getComputedStyle(el);
       const colors = this.getColorMetrics(el, styles);
-      
-      // Get text for interactive elements
+
+      // Get text for interactive elements (only direct text, not children)
       let text = '';
-      if (['button', 'a', 'h1', 'h2', 'h3'].includes(tag)) {
-        text = el.textContent.trim().replace(/\s+/g, ' ').substring(0, 40);
+      if (['button', 'a', 'h1', 'h2', 'h3', 'label', 'span', 'p'].includes(tag)) {
+        text = this.getDirectText(el);
+      } else if (['div', 'section', 'article', 'aside', 'main'].includes(tag)) {
+        // For container elements, get all text with smart truncation
+        text = this.getContainerText(el);
       }
-      
+
       // Build component path
       let componentPath = componentName;
-      if (componentChain.length > 0 && !componentChain.includes(componentName)) {
+      if (naming && naming.componentPath) {
+        componentPath = naming.componentPath;
+      } else if (componentChain.length > 0 && !componentChain.includes(componentName)) {
         componentPath = [componentName, ...componentChain.slice(0, 2)].join(' → ');
       }
       
@@ -350,6 +584,90 @@
         classes: Array.from(el.classList).slice(0, 5).join(' '),
         colors: colors
       };
+    }
+    
+    getDirectText(el) {
+      // Get only direct text nodes, not text from child elements
+      let text = '';
+      
+      for (let node of el.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          text += node.textContent;
+        }
+      }
+      
+      // Clean up whitespace
+      text = text.trim().replace(/\s+/g, ' ');
+      
+      // If no direct text but element has aria-label, use that
+      if (!text && el.getAttribute('aria-label')) {
+        text = el.getAttribute('aria-label');
+      }
+      
+      // If no direct text but element has title, use that
+      if (!text && el.getAttribute('title')) {
+        text = el.getAttribute('title');
+      }
+      
+      // If still no text and it's a button/link with only icon, indicate that
+      if (!text && ['button', 'a'].includes(el.tagName.toLowerCase())) {
+        const hasIcon = el.querySelector('svg, img, i, [class*="icon"]');
+        if (hasIcon) {
+          text = '[Icon only]';
+        }
+      }
+      
+      return text.substring(0, 60); // Increased from 40 to 60 chars
+    }
+    
+    getContainerText(el) {
+      // For containers (cards, sections, etc.), get all text with smart summarization
+      let fullText = el.textContent.trim().replace(/\s+/g, ' ');
+      
+      // If text is short enough, return as is
+      if (fullText.length <= 100) {
+        return fullText;
+      }
+      
+      // For longer text, extract key parts (buttons, headings, first paragraph)
+      let summary = [];
+      
+      // Get first heading text
+      const heading = el.querySelector('h1, h2, h3, h4, h5, h6');
+      if (heading) {
+        const headingText = heading.textContent.trim().replace(/\s+/g, ' ');
+        if (headingText && headingText.length < 50) {
+          summary.push(headingText);
+        }
+      }
+      
+      // Get button texts
+      const buttons = Array.from(el.querySelectorAll('button, a[href]'));
+      const buttonTexts = buttons
+        .map(btn => {
+          // Get direct text of button only
+          let btnText = '';
+          for (let node of btn.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE) {
+              btnText += node.textContent;
+            }
+          }
+          return btnText.trim();
+        })
+        .filter(text => text && text.length > 0 && text.length < 30)
+        .slice(0, 3); // Max 3 buttons
+      
+      if (buttonTexts.length > 0) {
+        summary.push(`[${buttonTexts.join(' | ')}]`);
+      }
+      
+      // If we have a good summary, return it
+      if (summary.length > 0) {
+        return summary.join(' • ').substring(0, 100);
+      }
+      
+      // Otherwise, return truncated full text
+      return fullText.substring(0, 100) + '...';
     }
     
     getColorMetrics(el, styles) {
@@ -511,36 +829,46 @@
       if (fiberKey) {
         let fiber = el[fiberKey];
         let depth = 0;
-        
+        const isJunk = (n) => {
+          if (!n) return true;
+          if (window.UILabNaming && typeof window.UILabNaming.isJunkName === 'function') {
+            return window.UILabNaming.isJunkName(n);
+          }
+          if (skipComponents.includes(n)) return true;
+          if (/^(Dev|AppDev|NextJs|Turbopack)/.test(n)) return true;
+          if (/(Provider|Boundary|ErrorBoundary|Overlay|Router|Context|Handler)$/.test(n)) return true;
+          return false;
+        };
+
         while (fiber && depth < 40) {
           // Get name
           const { type, elementType } = fiber;
           let name = null;
-          
+
           if (typeof type === 'function') {
             name = type.displayName || type.name;
           } else if (typeof elementType === 'function') {
             name = elementType.displayName || elementType.name;
           }
-          
+
           // Only include user components (skip framework internals)
-          if (name && !skipComponents.includes(name)) {
+          if (name && !isJunk(name)) {
             if (!componentName) componentName = name;
             if (componentChain.length < 3 && !componentChain.includes(name)) {
               componentChain.push(name);
             }
           }
-          
+
           // Get location from first meaningful component
-          if (fiber._debugSource && !fileLocation && name && !skipComponents.includes(name)) {
+          if (fiber._debugSource && !fileLocation && name && !isJunk(name)) {
             const s = fiber._debugSource;
             const pathParts = s.fileName.split('/');
             const file = pathParts[pathParts.length - 1];
             fileLocation = `${file}:${s.lineNumber}`;
           }
-          
+
           // Turbopack workaround: Try to extract filename from component function source
-          if (!fileLocation && !skipComponents.includes(name) && typeof type === 'function') {
+          if (!fileLocation && !isJunk(name) && typeof type === 'function') {
             try {
               const funcString = type.toString();
               // Look for webpack/turbopack module comments like /* __TURBOPACK__imported__module__... */
@@ -552,9 +880,14 @@
               // Ignore errors
             }
           }
-          
+
           fiber = fiber.return;
           depth++;
+        }
+
+        // Server components have no fiber — fall back to DOM context (section id / heading)
+        if (!componentName && window.UILabNaming && typeof window.UILabNaming.domContextName === 'function') {
+          componentName = window.UILabNaming.domContextName(el);
         }
       }
       
@@ -630,7 +963,7 @@
         componentPath: info.componentPath || info.componentName,
         tag: info.tag,
         text: info.text || '',
-        location: info.fileLocation || 'N/A (Turbopack limitation)',
+        location: info.fileLocation || 'unresolved (add fileHints to app-config.js)',
         dimensions: `${info.width}×${info.height}`,
         colors: {
           background: info.colors.background || 'transparent',
@@ -692,33 +1025,36 @@
     inspector.init();
 
     window.uiLabeller = {
+      version: '6.0',
       toggle: () => inspector.toggle(),
       start: () => inspector.start(),
       stop: () => inspector.stop(),
       isActive: () => inspector.isActive,
+      copyInfo: (el) => inspector.copyElementInfo(el || inspector.selectedEl),
       config: config
     };
 
     console.log(`
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   UI LABELLER v4 - ELEMENT INSPECTOR
+   UI LABELLER v6.0 — GLOBAL
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-🎯 Press Ctrl+Shift+D to toggle inspector
-📋 Click any element to copy its details
+🎯 Press ${config.hotkey} to toggle inspector
+📋 Click any element → bar: Resize · Copy code · Copy name
 
 Commands:
-  window.uiLabeller.toggle()  - Toggle inspector
-  window.uiLabeller.start()   - Start inspector
-  window.uiLabeller.stop()    - Stop inspector
+  window.uiLabeller.toggle()      - Toggle inspector
+  window.uiLabeller.start()       - Start inspector
+  window.uiLabeller.stop()        - Stop inspector
+  window.uiLabeller.copyInfo(el)  - Copy full JSON details of el (default: selection)
 
 Features:
-  • DevTools-style hover highlighting
-  • Real component names from React Fiber
-  • File locations (when available)
-  • Click to copy JSON details
-  • Works across page navigation
-  • No overlay clutter
+  • One floating icon — shared selection for inspector + resizer
+  • Stable component routes (HomePage → Hero → SearchBar)
+  • File locations — exact file:line via source-map resolver
+    (fallback: fiber _debugSource + app-config fileHints)
+  • Resize overlay with before/after + Copy AI JSON
+  • Works across page navigation · configurable hotkeys
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     `);

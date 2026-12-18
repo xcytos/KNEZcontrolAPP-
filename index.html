@@ -14,17 +14,24 @@
     
     <script type="module" src="/src/main.tsx"></script>
     
-    <!-- UI Labeller v4 - Development Only Inspector -->
+    <!-- UI Labeller v6.0 - Development Only Inspector (4-file suite, ordered) -->
     <!-- Press Ctrl+Shift+D to activate element inspector -->
     <script type="module">
       // Only load UI Labeller in development mode (Vite sets import.meta.env.DEV)
       if (import.meta.env.DEV) {
-        const script = document.createElement('script');
-        script.src = '/.debug-tools/ui-labeller.js';
-        script.async = true;
-        script.onload = () => console.log('[KNEZ] UI Labeller loaded - Press Ctrl+Shift+D to activate');
-        script.onerror = () => console.warn('[KNEZ] UI Labeller failed to load');
-        document.body.appendChild(script);
+        const files = ['app-config.js', 'element-naming.js', 'ui-labeller.js', 'resizer.js'];
+        // Sequential injection guarantees load order (config → naming → inspector → resizer)
+        let chain = Promise.resolve();
+        files.forEach((f) => {
+          chain = chain.then(() => new Promise((resolve) => {
+            const s = document.createElement('script');
+            s.src = '/.debug-tools/' + f + '?v=6.0';
+            s.onload = resolve;
+            s.onerror = () => { console.warn('[KNEZ] failed to load ' + f); resolve(); };
+            document.body.appendChild(s);
+          }));
+        });
+        chain.then(() => console.log('[KNEZ] UI Labeller v6.0 loaded - Press Ctrl+Shift+D to activate'));
       }
     </script>
   </body>
