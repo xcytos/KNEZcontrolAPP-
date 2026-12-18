@@ -49,6 +49,17 @@ class LogService {
   constructor() {
     // Capture unhandled errors
     this.errorHandler = (event) => {
+      // P-057.2: benign browser noise — the ResizeObserver loop messages fire
+      // whenever an observer callback itself changes layout (ReactFlow does
+      // this constantly). It is delivery timing, not an application error,
+      // so it must never surface as an unhandled exception.
+      const msg = event.message || "";
+      if (
+        msg.includes("ResizeObserver loop completed with undelivered notifications") ||
+        msg.includes("ResizeObserver loop limit exceeded")
+      ) {
+        return;
+      }
       this.error("runtime", "Unhandled Exception", {
         message: event.message,
         filename: event.filename,

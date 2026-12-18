@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
+﻿import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import ReactFlow, {
   Node,
   Edge,
@@ -45,6 +45,34 @@ import { formatDateOnly } from '../../../utils/datetime';
 import { usePersistedState } from '../../../hooks/usePersistedState';
 import { TimelineEventDetail } from './TimelineEventDetail';
 import type { TimelineEvent } from './TimelineEventDetail';
+// P-061: layout math + buildCheckpointBlocks extracted to layout/lensBlocks.ts
+// — this module must export ONLY the component, or Vite Fast Refresh
+// invalidates it (full reload) on every edit.
+import {
+  PROJECT_W,
+  PROJECT_H,
+  SESSION_W,
+  SESSION_H,
+  SIBLING_GAP,
+  LEVEL_GAP,
+  SESSION_ROW_GAP,
+  SESSIONS_PER_ROW,
+  SESSION_ROW_GAP_V,
+  DOCLIST_W,
+  DOCLIST_SIDE_GAP,
+  DOCLIST_BELOW_GAP,
+  PROMPT_W,
+  promptPreview,
+  estimatePromptHeight,
+  estimateTicketHeight,
+  estimateDocListHeight,
+  nodeSize,
+  attachEdgeHandles,
+  CpPlacement,
+  buildCheckpointBlocks,
+  TICKET_GAP,
+  TICKET_GROUP_GAP,
+} from './layout/lensBlocks';
 
 interface RelationshipGraphProps {
   projects: Project[];
@@ -168,123 +196,6 @@ const StatRow = ({
   </div>
 );
 
-// True rendered node dimensions (must match nodes/*.tsx widths)
-// T-GAP-01: heights updated after T-TEXT-01 enlarged the typography — the old
-// 120/115 reservations left ~10px gaps under the new card sizes (the
-// "overlapped" default view). Gaps widened for clear separation.
-const PROJECT_W = 220;
-const PROJECT_H = 170;
-const SESSION_W = 180;
-const SESSION_H = 135;
-const SIBLING_GAP = 96; // horizontal gap between sibling subtrees
-const LEVEL_GAP = 64; // vertical gap parent block -> next block
-const SESSION_ROW_GAP = 48; // horizontal gap between session CELLS in a row
-const SESSIONS_PER_ROW = 3; // wrap sessions into rows of max 3
-const SESSION_ROW_GAP_V = 44; // vertical gap between wrapped session rows
-// Compact doc-list box (one per session, replaces individual doc nodes)
-// T-WIDTH: 180 → 270 (1.5×) — full titles were overflowing the old width.
-const DOCLIST_W = 270;
-// P-038 acceptance: both gaps honor the ≥24px clearance contract (the old
-// 14/18 left every session↔doclist pair under the AABB pad, forcing solver
-// pushes on static geometry).
-const DOCLIST_SIDE_GAP = 24; // horizontal gap between session and its side doc box
-const DOCLIST_BELOW_GAP = 24; // vertical gap session -> doc box placed below
-const DOCLIST_HEADER_H = 30; // matches text-xs header row (T-TEXT-01)
-const DOCLIST_ROW_H = 36; // multi-line full titles (was 28 single-line truncate)
-const DOCLIST_MORE_H = 22; // +/− expand toggle row
-const DOCLIST_PAD = 10;
-const DOCLIST_MAX_ROWS = 4;
-
-// ── P-051: prompt blocks — flexible rectangles ─────────────────────────
-// Fixed width for layout math; HEIGHT flows from the wrapped text so long
-// prompts/words never clip (break-all in PromptNode). The card shows a
-// bounded preview; the FULL raw text opens in the detail overlay.
-export const PROMPT_W = 240;
-export const PROMPT_MIN_H = 58;
-const PROMPT_PREVIEW_CHARS = 240;
-const PROMPT_CHARS_PER_LINE = 38; // ~11px font inside 220px of content width
-
-/** Normalized single-line preview shown on the card (bounded, never trimmed mid-word). */
-export const promptPreview = (text: unknown): string => {
-  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
-  return t.length > PROMPT_PREVIEW_CHARS ? `${t.slice(0, PROMPT_PREVIEW_CHARS)}…` : t;
-};
-
-/** Estimated RENDERED height for a prompt text — must match PromptNode.tsx. */
-export const estimatePromptHeight = (text: unknown): number => {
-  const lines = Math.max(1, Math.ceil(String(text ?? '').length / PROMPT_CHARS_PER_LINE));
-  return Math.max(PROMPT_MIN_H, 36 + lines * 14);
-};
-
-/** P-055.2: ticket card height — must match TicketNode.tsx (min-h 54). */
-export const estimateTicketHeight = (text: unknown): number => {
-  const lines = Math.max(1, Math.ceil(String(text ?? '').length / PROMPT_CHARS_PER_LINE));
-  return Math.max(54, 34 + lines * 14);
-};
-
-const estimateDocListHeight = (docCount: number, expanded = false): number => {
-  if (docCount <= 0) return 0;
-  const showAll = expanded || docCount <= DOCLIST_MAX_ROWS;
-  const rows = (showAll ? docCount : DOCLIST_MAX_ROWS) * DOCLIST_ROW_H;
-  const toggle = docCount > DOCLIST_MAX_ROWS ? DOCLIST_MORE_H : 0;
-  return DOCLIST_PAD + DOCLIST_HEADER_H + rows + toggle + DOCLIST_PAD;
-};
-
-/** Real rendered size of a node (must match nodes/*.tsx widths/heights). */
-const nodeSize = (n: Node): { w: number; h: number } => {
-  if (n.type === 'project') return { w: PROJECT_W, h: PROJECT_H };
-  if (n.type === 'session') return { w: SESSION_W, h: SESSION_H };
-  if (n.type === 'docviewer') return { w: DOCLIST_VIEWER_W, h: DOCLIST_VIEWER_H };
-  if (n.type === 'checkpoint') return { w: 200, h: 110 };
-  if (n.type === 'event') return { w: 170, h: 64 };
-  // P-051: prompt blocks flex their height with the text (width fixed)
-  if (n.type === 'prompt') return { w: PROMPT_W, h: estimatePromptHeight(n.data?.text) };
-  // P-055.2: improvised versions share prompt geometry; tickets flex too
-  if (n.type === 'improvised') return { w: PROMPT_W, h: estimatePromptHeight(n.data?.text) };
-  if (n.type === 'ticket') return { w: PROMPT_W, h: estimateTicketHeight(n.data?.text) };
-  // P-055.2: boundary containers carry their computed AABB (post-solver)
-  if (n.type === 'boundary') {
-    return { w: Number(n.data?.w) || 160, h: Number(n.data?.h) || 120 };
-  }
-  // projectdoclist shares doclist geometry
-  const docs = (n.data?.documents as unknown[]) || [];
-  const expanded = !!n.data?.expanded;
-  return {
-    w: DOCLIST_W,
-    h: estimateDocListHeight(docs.length, expanded) || DOCLIST_HEADER_H + DOCLIST_PAD * 2,
-  };
-};
-
-/**
- * T-EDGE-01 shared handle attachment: pick the dominant axis between the two
- * node centers and pin each end to the side FACING the other node, so no line
- * ever passes through a block. Used by the base layout edges AND the
- * P-031.2 checkpoint chain/event edges.
- */
-const attachEdgeHandles = (edges: Edge[], nodes: Node[]): Edge[] => {
-  const centerOf = new Map<string, { x: number; y: number }>();
-  for (const n of nodes) {
-    const { w, h } = nodeSize(n);
-    centerOf.set(n.id, { x: n.position.x + w / 2, y: n.position.y + h / 2 });
-  }
-  return edges.map(e => {
-    const sc = centerOf.get(e.source);
-    const tc = centerOf.get(e.target);
-    if (!sc || !tc) return e;
-    const dx = tc.x - sc.x;
-    const dy = tc.y - sc.y;
-    let sourceHandle: string;
-    let targetHandle: string;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      sourceHandle = dx >= 0 ? 's-right' : 's-left';
-      targetHandle = dx >= 0 ? 't-left' : 't-right';
-    } else {
-      sourceHandle = dy >= 0 ? 's-bottom' : 's-top';
-      targetHandle = dy >= 0 ? 't-top' : 't-bottom';
-    }
-    return { ...e, sourceHandle, targetHandle };
-  });
-};
 
 /**
  * P-045: flag the newest checkpoint and newest event with `data.latest` so
@@ -327,429 +238,6 @@ const markLatestNodes = (nodes: Node[]): Node[] => {
   );
 };
 
-/**
- * P-031.2 / P-035: checkpoint blocks + their event children, placement-aware.
- *  - 'vertical'    → vertical org-chart chain under the viewed session, events
- *                    in a 4-column grid beside each checkpoint (tree, portrait).
- *  - 'spiral'      → ascending outward golden-angle spiral right of the base
- *                    bbox (spider).
- *  - 'lane-right'  → P-038 Phase 3d reference placeCheckpointsLane('right'):
- *                    a straight telemetry lane right of the bbox, events in a
- *                    2-column stack beside each checkpoint (hybrid engine +
- *                    horizontal tree).
- *  - 'lane-bottom' → reference placeCheckpointsLane('bottom'): a horizontal
- *                    lane below the bbox, events stacked under each checkpoint
- *                    (cluster / hex engines).
- * Chain edges (cp_i -> cp_{i+1}) + dashed event edges are returned with
- * handles already attached for the given node positions.
- */
-type CpPlacement = 'vertical' | 'spiral' | 'lane-right' | 'lane-bottom';
-
-// Exported for the Phase 3 bbox-scan acceptance test (tests 1..100 checkpoint
-// chains through the real builder + AABB solver).
-export const buildCheckpointBlocks = (
-  checkpoints: any[],
-  graphEvents: { id: string; timestamp: string; title: string; type?: string; data?: any }[],
-  baseNodes: Node[],
-  placement: CpPlacement,
-  graphPrompts: { id: string; timestamp: string; title?: string; data?: any }[] = [],
-): { nodes: Node[]; edges: Edge[] } => {
-  const cps = [...checkpoints].sort(
-    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-  );
-  if (cps.length === 0) return { nodes: baseNodes, edges: [] };
-
-  // Bounding box of the existing layout (centers via nodeSize)
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const n of baseNodes) {
-    const { w, h } = nodeSize(n);
-    const cx = n.position.x + w / 2;
-    const cy = n.position.y + h / 2;
-    if (cx < minX) minX = cx;
-    if (cy < minY) minY = cy;
-    if (cx > maxX) maxX = cx;
-    if (cy > maxY) maxY = cy;
-  }
-  if (!Number.isFinite(maxX)) { minX = 0; maxX = 0; minY = 0; maxY = 0; }
-
-  const GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ≈ 137.5° Vogel increment
-  const R0 = 200;   // P-035: start radius — keeps the cp0→cp1 chord (≈456px)
-                    // beyond the event-ring reach so fans can't collide
-  const STEP = 88;  // radial growth per checkpoint (sqrt-scaled below)
-  const CP_W = 200, CP_H = 110, EV_W = 170, EV_H = 64;
-
-  // Group events under the checkpoint they happened before
-  const groups: { cpId: string; events: typeof graphEvents; prompts: typeof graphPrompts }[] = cps.map(cp => ({
-    cpId: `cp-${cp.checkpoint_id}`,
-    events: [],
-    prompts: [],
-  }));
-  const evSorted = [...graphEvents].sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
-  );
-  for (const ev of evSorted) {
-    const t = new Date(ev.timestamp).getTime();
-    let idx = cps.findIndex(cp => new Date(cp.created_at).getTime() >= t);
-    if (idx === -1) idx = cps.length - 1; // after the last checkpoint -> last cp
-    if (idx < 0) continue;
-    groups[idx].events.push(ev);
-  }
-  // P-051: prompts anchor with the SAME rule (first cp at-or-after timestamp)
-  const prSorted = [...graphPrompts].sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
-  );
-  for (const pr of prSorted) {
-    const t = new Date(pr.timestamp).getTime();
-    let idx = cps.findIndex(cp => new Date(cp.created_at).getTime() >= t);
-    if (idx === -1) idx = cps.length - 1;
-    if (idx < 0) continue;
-    groups[idx].prompts.push(pr);
-  }
-
-  // P-051: prompt block factory — flexible teal rectangle (height from text)
-  const prNodes: Node[] = [];
-  const prEdges: Edge[] = [];
-  const promptText = (p: (typeof graphPrompts)[number]) =>
-    promptPreview(p.data?.raw_text ?? p.data?.title ?? p.title);
-  const promptH = (p: (typeof graphPrompts)[number]) => estimatePromptHeight(promptText(p));
-  const pushPrompt = (p: (typeof graphPrompts)[number], x: number, y: number, cpId: string) => {
-    prNodes.push({
-      id: p.id,
-      type: 'prompt',
-      position: { x, y },
-      data: {
-        title: p.title || 'Prompt',
-        text: promptText(p),
-        timestamp: p.timestamp,
-        promptData: p.data,
-      },
-    } as Node);
-    prEdges.push({
-      id: `edge-${p.id}-${cpId}`,
-      source: p.id,
-      target: cpId,
-      type: 'straight',
-      // P-051 color table: teal dash — distinct from orange event dashes
-      style: { stroke: '#14b8a6', strokeDasharray: '3 4', strokeWidth: 1.4 },
-    });
-  };
-
-  // P-052.1: the OVERALL spine — session -> P1 -> P2 -> ... -> PN. Each
-  // prompt segment ends where the NEXT prompt arrives; its events hang off
-  // the checkpoint the prompt anchored to (checkpoint -> docs/dev events).
-  const spineEdges: Edge[] = [];
-  const flatPrompts = groups
-    .flatMap(g => g.prompts)
-    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
-  if (flatPrompts.length > 0) {
-    flatPrompts.slice(1).forEach((p, i) => {
-      spineEdges.push({
-        id: `edge-prompt-spine-${i}`,
-        source: flatPrompts[i].id,
-        target: p.id,
-        type: 'straight',
-        style: { stroke: '#14b8a6', strokeWidth: 1.8 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#14b8a6', width: 16, height: 16 },
-      });
-    });
-    // Entry: session -> first prompt (the spine's root)
-    baseNodes
-      .filter(n => n.type === 'session')
-      .forEach(n => {
-        spineEdges.push({
-          id: `edge-${n.id}-prompt-spine`,
-          source: n.id,
-          target: flatPrompts[0].id,
-          type: 'straight',
-          style: { stroke: '#14b8a6', strokeWidth: 1.8 },
-          markerEnd: { type: MarkerType.ArrowClosed, color: '#14b8a6', width: 16, height: 16 },
-        });
-      });
-  }
-
-  const makeCpNode = (cp: any, i: number, x: number, y: number): Node => {
-    const created = cp.created_at ? new Date(cp.created_at) : null;
-    return {
-      id: `cp-${cp.checkpoint_id}`,
-      type: 'checkpoint',
-      position: { x, y },
-      data: {
-        checkpoint: cp,
-        checkpointId: cp.checkpoint_id,
-        index: i + 1,
-        total: cps.length,
-        title: cp.title || cp.summary || 'Checkpoint',
-        date: created ? created.toLocaleDateString() : '',
-      },
-    } as Node;
-  };
-
-  const cpNodes: Node[] = [];
-  const evNodes: Node[] = [];
-  const evEdges: Edge[] = [];
-
-  if (placement === 'vertical') {
-    // P-035.1 TREE: vertical org-chart — session on top, checkpoint chain as
-    // a centered column beneath it, event children as a 4-column grid to the
-    // RIGHT of each checkpoint (slot-height advances the chain so event-heavy
-    // checkpoints never collide with the next chain block).
-    const sessionNode = baseNodes.find(n => n.type === 'session');
-    const sx = sessionNode ? sessionNode.position.x : 40;
-    const sy = sessionNode ? sessionNode.position.y : 40;
-    const sessSize = sessionNode ? nodeSize(sessionNode) : { w: SESSION_W, h: SESSION_H };
-    const cpX = sx + (sessSize.w - CP_W) / 2;
-    const EV_COL_GAP = 36, EV_ROW_GAP = 16, EV_COLS = 4;
-    let cursorY = sy + sessSize.h + 64;
-
-    cps.forEach((cp, i) => {
-      const cpY = cursorY;
-      cpNodes.push(makeCpNode(cp, i, cpX, cpY));
-
-      const m = groups[i].events.length;
-      const rows = Math.ceil(m / EV_COLS);
-      const stackH = rows > 0 ? rows * EV_H + (rows - 1) * EV_ROW_GAP : 0;
-      const gridTop = cpY + (CP_H - stackH) / 2;
-      groups[i].events.forEach((ev, k) => {
-        const col = k % EV_COLS;
-        const row = Math.floor(k / EV_COLS);
-        const ex = cpX + CP_W + 72 + col * (EV_W + EV_COL_GAP);
-        const ey = gridTop + row * (EV_H + EV_ROW_GAP);
-        evNodes.push({
-          id: ev.id,
-          type: 'event',
-          position: { x: ex, y: ey },
-          data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
-        } as Node);
-        evEdges.push({
-          id: `edge-${ev.id}-${groups[i].cpId}`,
-          source: ev.id,
-          target: groups[i].cpId,
-          type: 'straight',
-          // P-038 Phase 4 color table: c2e = #fb923c dash 2/4, no arrow
-          style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
-        });
-      });
-
-      // P-051: prompts stack in a LEFT column beside the checkpoint —
-      // heights flow from the text; the chain advances by the tallest column.
-      const prsV = groups[i].prompts;
-      let prStackH = 0;
-      if (prsV.length) {
-        prStackH = prsV.reduce((s, p) => s + promptH(p), 0) + (prsV.length - 1) * 16;
-        let prY = cpY;
-        prsV.forEach(p => {
-          pushPrompt(p, cpX - PROMPT_W - 72, prY, groups[i].cpId);
-          prY += promptH(p) + 16;
-        });
-      }
-
-      cursorY += Math.max(CP_H, stackH, prStackH) + 48;
-    });
-  } else if (placement === 'spiral') {
-    // P-035.2 SPIDER: ascending outward golden-angle spiral (2.2) — each
-    // checkpoint connects to its NEXT one along the spiral; the whole spiral
-    // sits right of the base bbox and can never intrude into it (cx uses maxR).
-    const maxR = R0 + STEP * Math.sqrt(Math.max(cps.length - 1, 0));
-    const cx = maxX + maxR + 180;
-    const cy = (minY + maxY) / 2;
-    const cpCenter = new Map<string, { x: number; y: number; angle: number }>();
-
-    cps.forEach((cp, i) => {
-      const angle = -Math.PI / 2 + i * GOLDEN;
-      const r = R0 + STEP * Math.sqrt(i);
-      const center = { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, angle };
-      cpCenter.set(`cp-${cp.checkpoint_id}`, center);
-      cpNodes.push(makeCpNode(cp, i, center.x - CP_W / 2, center.y - CP_H / 2));
-    });
-
-    // Event children: full-circle even ring with a count-scaled radius —
-    // adjacent events clear each other (chord ≥ 197px) and the parent (≥240).
-    groups.forEach(g => {
-      const center = cpCenter.get(g.cpId);
-      if (!center) return;
-      const m = g.events.length;
-      const evR = Math.max(240, Math.ceil((m * 197) / (2 * Math.PI)) + 40);
-      g.events.forEach((ev, k) => {
-        const a = center.angle + Math.PI + (m > 1 ? (k * 2 * Math.PI) / m : 0);
-        const r = evR + (k % 2) * 36;
-        const ex = center.x + Math.cos(a) * r;
-        const ey = center.y + Math.sin(a) * r;
-        evNodes.push({
-          id: ev.id,
-          type: 'event',
-          position: { x: ex - EV_W / 2, y: ey - EV_H / 2 },
-          data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
-        } as Node);
-        evEdges.push({
-          id: `edge-${ev.id}-${g.cpId}`,
-          source: ev.id,
-          target: g.cpId,
-          type: 'straight',
-          // P-038 Phase 4 color table: c2e = #fb923c dash 2/4, no arrow
-          style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
-        });
-      });
-
-      // P-051: prompts on an OUTER ring — half-step angle offset so they
-      // interleave between the event spokes instead of stacking on them.
-      const prsS = g.prompts;
-      if (prsS.length) {
-        const prR = evR + 150 + Math.ceil((prsS.length * 300) / (2 * Math.PI));
-        prsS.forEach((p, k) => {
-          const a =
-            center.angle +
-            Math.PI +
-            Math.PI / Math.max(prsS.length, 1) +
-            (prsS.length > 1 ? (k * 2 * Math.PI) / prsS.length : 0);
-          const r = prR + (k % 2) * 40;
-          const h = promptH(p);
-          pushPrompt(p, center.x + Math.cos(a) * r - PROMPT_W / 2, center.y + Math.sin(a) * r - h / 2, g.cpId);
-        });
-      }
-    });
-  } else {
-    // P-038 Phase 3d — reference placeCheckpointsLane: a straight telemetry
-    // lane of checkpoints beside ('right') or below ('bottom') the base bbox.
-    // Coordinates above are CENTER-based; converted to top-left on push.
-    const GAP = 24;
-    const centers = baseNodes.map(n => {
-      const { w, h } = nodeSize(n);
-      return { cx: n.position.x + w / 2, cy: n.position.y + h / 2, w, h };
-    });
-    const minCx = centers.length ? Math.min(...centers.map(c => c.cx)) : 0;
-    const maxCx = centers.length ? Math.max(...centers.map(c => c.cx)) : 0;
-    const minCy = centers.length ? Math.min(...centers.map(c => c.cy)) : 0;
-    const maxCy = centers.length ? Math.max(...centers.map(c => c.cy)) : 0;
-    const maxBottom = centers.length
-      ? Math.max(...centers.map(c => c.cy + c.h / 2))
-      : 0;
-
-    if (placement === 'lane-right') {
-      // Pitch must clear the EVENT STACK (±rowPitch/2 ± EV_H/2 = 160px tall),
-      // not just the checkpoint card — otherwise consecutive groups collide.
-      const rowPitch = EV_H + GAP + 8;
-      const groupH = rowPitch + EV_H;
-      const pitchY = Math.max(CP_H + GAP + 24, groupH + GAP);
-      const totalH = (cps.length - 1) * pitchY;
-      const centerX = maxCx + 240;
-      const centerY0 = (minCy + maxCy) / 2 - totalH / 2;
-      cps.forEach((cp, i) => {
-        const ccy = centerY0 + i * pitchY;
-        const cpX = centerX - CP_W / 2;
-        const cpY = ccy - CP_H / 2;
-        cpNodes.push(makeCpNode(cp, i, cpX, cpY));
-
-        // Events: 2-column stack right of the checkpoint (row pitch keeps
-        // ≥24px between the stacked pair — the reference's ±36 left an 8px
-        // seam the solver had to repair).
-        groups[i].events.forEach((ev, k) => {
-          const col = Math.floor(k / 2);
-          const row = k % 2;
-          const ex = cpX + CP_W + 72 + col * (EV_W + GAP);
-          const ey = ccy + (row === 0 ? -rowPitch / 2 : rowPitch / 2) - EV_H / 2;
-          evNodes.push({
-            id: ev.id,
-            type: 'event',
-            position: { x: ex, y: ey },
-            data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
-          } as Node);
-          evEdges.push({
-            id: `edge-${ev.id}-${groups[i].cpId}`,
-            source: ev.id,
-            target: groups[i].cpId,
-            type: 'straight',
-            style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
-          });
-        });
-
-        // P-051: prompts stack LEFT of the checkpoint (variable heights,
-        // centered on the checkpoint row)
-        const prsR = groups[i].prompts;
-        if (prsR.length) {
-          const prGap = 16;
-          const prTotal = prsR.reduce((s, p) => s + promptH(p), 0) + (prsR.length - 1) * prGap;
-          let prY = ccy - prTotal / 2;
-          const prX = cpX - PROMPT_W - 72;
-          prsR.forEach(p => {
-            pushPrompt(p, prX, prY, groups[i].cpId);
-            prY += promptH(p) + prGap;
-          });
-        }
-      });
-    } else {
-      // lane-bottom: horizontal lane under the bbox, events stacked below
-      const pitchX = CP_W + GAP + 36;
-      const totalW = (cps.length - 1) * pitchX;
-      const laneTop = maxBottom + 220;
-      const centerX0 = (minCx + maxCx) / 2 - totalW / 2;
-      cps.forEach((cp, i) => {
-        const cpX = centerX0 + i * pitchX - CP_W / 2;
-        cpNodes.push(makeCpNode(cp, i, cpX, laneTop));
-
-        groups[i].events.forEach((ev, k) => {
-          const ex = cpX + (CP_W - EV_W) / 2;
-          const ey = laneTop + CP_H + 52 + k * (EV_H + GAP);
-          evNodes.push({
-            id: ev.id,
-            type: 'event',
-            position: { x: ex, y: ey },
-            data: { title: ev.title, timestamp: ev.timestamp, eventType: ev.type, eventData: ev.data },
-          } as Node);
-          evEdges.push({
-            id: `edge-${ev.id}-${groups[i].cpId}`,
-            source: ev.id,
-            target: groups[i].cpId,
-            type: 'straight',
-            style: { stroke: '#fb923c', strokeDasharray: '2 4', strokeWidth: 1.4 },
-          });
-        });
-
-        // P-051: prompts stack ABOVE the checkpoint (grow upward from the lane)
-        const prsB = groups[i].prompts;
-        if (prsB.length) {
-          const prGap = 16;
-          const prTotal = prsB.reduce((s, p) => s + promptH(p), 0) + (prsB.length - 1) * prGap;
-          let prY = laneTop - prTotal - 48;
-          const prX = cpX + (CP_W - PROMPT_W) / 2;
-          prsB.forEach(p => {
-            pushPrompt(p, prX, prY, groups[i].cpId);
-            prY += promptH(p) + prGap;
-          });
-        }
-      });
-    }
-  }
-
-  // Chain: each checkpoint connects to its next checkpoint
-  const chainEdges: Edge[] = cps.slice(0, -1).map((_, i) => ({
-    id: `edge-cp-chain-${i}`,
-    source: `cp-${cps[i].checkpoint_id}`,
-    target: `cp-${cps[i + 1].checkpoint_id}`,
-    type: 'straight',
-    // P-038 Phase 4 color table: c2c = #f59e0b + arrow, 2.1px
-    style: { stroke: '#f59e0b', strokeWidth: 2.1 },
-    markerEnd: { type: MarkerType.ArrowClosed, color: '#f59e0b', width: 16, height: 16 },
-  }));
-
-  // P-033.3: the viewed session anchors into its checkpoint chain
-  const anchorEdges: Edge[] = baseNodes
-    .filter(n => n.type === 'session')
-    .map(n => ({
-      id: `edge-${n.id}-cp-anchor`,
-      source: n.id,
-      target: `cp-${cps[0].checkpoint_id}`,
-      type: 'straight',
-      style: { stroke: '#f59e0b', strokeWidth: 2.1 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: '#f59e0b', width: 16, height: 16 },
-    }));
-
-  const nodes = [...baseNodes, ...cpNodes, ...evNodes, ...prNodes];
-  const edges = attachEdgeHandles(
-    [...anchorEdges, ...chainEdges, ...evEdges, ...prEdges, ...spineEdges],
-    nodes,
-  );
-  return { nodes, edges };
-};
 
 export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   projects,
@@ -1626,13 +1114,23 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         : layoutMode === 'hybrid'
         ? 'lane-right'
         : 'lane-bottom'; // cluster / hex
-    const built = buildCheckpointBlocks(checkpoints, graphEvents || [], displayNodes, placement, graphPrompts || []);
+    // P-058: hand the improvised/ticket data along so prompt slots can
+    // reserve the column space those extras occupy (no more next-prompt
+    // landing on an improvised card or ticket stack).
+    const built = buildCheckpointBlocks(
+      checkpoints,
+      graphEvents || [],
+      displayNodes,
+      placement,
+      graphPrompts || [],
+      { improvised: graphImprovised || [], tickets: graphTickets || [] },
+    );
     // P-045: newest checkpoint/event get the breathing background glow
     return {
       nodes: resolveCollisionsAABB(markLatestNodes(built.nodes), nodeSize, 24, 80),
       edges: built.edges,
     };
-  }, [displayNodes, checkpoints, graphEvents, graphPrompts, layoutMode, treeH]);
+  }, [displayNodes, checkpoints, graphEvents, graphPrompts, graphImprovised, graphTickets, layoutMode, treeH]);
 
   // P-055.2: improvised prompt versions (v1 = iteration_no 0) + ticket cards
   // hang off the raw prompt they derive from — versions in a column UNDER the
@@ -1647,7 +1145,10 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     }
     if (promptByRawId.size === 0) return finalNodes;
 
-    const GAP = 28; // ≥ the solver's 24px pad — pre-satisfies clearance
+    // P-057: more air between the raw prompt, its improvised versions and the
+    // ticket column (was 28) — pre-satisfies the solver's 24px pad with room
+    // to spare so the stack reads as separate cards, not one slab.
+    const GAP = 36;
     const impByPrompt = new Map<string, typeof graphImprovised>();
     for (const imp of graphImprovised) {
       const list = impByPrompt.get(imp.promptId) || [];
@@ -1662,6 +1163,10 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     }
 
     const extra: Node[] = [];
+    // P-061 req 2: bottom of the previous ticket GROUP in this column — a new
+    // group never starts within TICKET_GROUP_GAP (≥ 2× the uniform in-group
+    // gap) of it.
+    let lastTicketStack: { x: number; bottom: number } | null = null;
     promptByRawId.forEach((pNode, rawId) => {
       const pd = pNode.data?.promptData || {};
       const num =
@@ -1687,26 +1192,46 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         cursorY += estimatePromptHeight(text) + GAP;
       }
       const tkts = tktByPrompt.get(rawId) || [];
-      let tY = pNode.position.y;
-      for (const tkt of tkts) {
-        const text = promptPreview(tkt.text);
-        extra.push({
-          id: tkt.id,
-          type: 'ticket',
-          position: { x: pNode.position.x + PROMPT_W + GAP, y: tY },
-          data: {
-            title: tkt.title,
-            text,
-            status: tkt.status,
-            priority: tkt.priority,
-            timestamp: tkt.timestamp,
-          },
-        } as Node);
-        tY += estimateTicketHeight(text) + GAP;
+      if (tkts.length) {
+        const heights = tkts.map(t => estimateTicketHeight(promptPreview(t.text)));
+        const groupH =
+          heights.reduce((s, h) => s + h, 0) + TICKET_GAP * (heights.length - 1);
+        // P-061 req 1: the prompt card sits at the CENTER of its ticket
+        // group — a taller group starts above the prompt top (dy < 0).
+        let tY =
+          pNode.position.y + (estimatePromptHeight(pNode.data?.text) - groupH) / 2;
+        // P-061 req 2: never start this group inside the previous group's
+        // TICKET_GROUP_GAP when both live in the same column.
+        if (lastTicketStack && Math.abs(lastTicketStack.x - pNode.position.x) < 8) {
+          tY = Math.max(tY, lastTicketStack.bottom + TICKET_GROUP_GAP);
+        }
+        let y = tY;
+        tkts.forEach((tkt, k) => {
+          const text = promptPreview(tkt.text);
+          extra.push({
+            id: tkt.id,
+            type: 'ticket',
+            position: { x: pNode.position.x + PROMPT_W + GAP, y },
+            data: {
+              title: tkt.title,
+              text,
+              status: tkt.status,
+              priority: tkt.priority,
+              timestamp: tkt.timestamp,
+            },
+          } as Node);
+          y += heights[k] + TICKET_GAP;
+        });
+        lastTicketStack = { x: pNode.position.x, bottom: y - TICKET_GAP };
       }
     });
     if (extra.length === 0) return finalNodes;
-    return resolveCollisionsAABB([...finalNodes, ...extra], nodeSize, 24, 80);
+    // P-058: 80 → 240 iterations — this pass re-solves EVERY card (base +
+    // checkpoints + prompts + improvised + tickets ≈ 146 nodes) after the
+    // P-051/P-059 placement, and 80 greedy passes left residual overlaps
+    // (the audit's "88 OVERLAP gap -134px"). 240 passes ≈ a few ms and the
+    // memo runs once per data change.
+    return resolveCollisionsAABB([...finalNodes, ...extra], nodeSize, 24, 240);
   }, [finalNodes, graphImprovised, graphTickets]);
 
   // P-055.2: which cards are actually on canvas — mirrors filteredNodes'
@@ -1799,8 +1324,15 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     // P-055.2: re-attach against the post-separation content (boundaries are
     // containers — never obstacles, edges cross them freely by design).
     const reattached = attachEdgeHandles(displayEdges, layoutContent);
+    // P-060: re-attach the checkpoint-side edges too — the group flow hops
+    // (prompt -> io -> tickets -> cp -> event) reference improvised/ticket
+    // nodes that only exist after lensContent, so their handle sides must be
+    // picked against the FINAL post-solver positions like every other edge
+    // (the first attach inside buildCheckpointBlocks can't see those nodes).
     const base =
-      checkpointEdges.length > 0 ? [...reattached, ...checkpointEdges] : reattached;
+      checkpointEdges.length > 0
+        ? [...reattached, ...attachEdgeHandles(checkpointEdges, layoutContent)]
+        : reattached;
     const obstacles: Rect[] = layoutContent.map(n => {
       const { w, h } = nodeSize(n);
       return { id: n.id, x: n.position.x, y: n.position.y, w, h };

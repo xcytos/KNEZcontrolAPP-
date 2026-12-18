@@ -17,6 +17,11 @@ import { NodeProps } from 'reactflow';
  * mean the container never intercepts a click, never joins the collision
  * solver and never paints over a card.
  * Rendered size MUST match nodeSize() in RelationshipGraph (data.w/data.h).
+ *
+ * P-057 — de-cluttered chrome: 1px dashed border (was 2px), ~0.4 alpha
+ * colors (was 0.55–0.6), near-transparent fill, and the chip is now PLAIN
+ * dim text with truncation (was a bright pill) so a long checkpoint title
+ * can never smear an uppercase strip across the canvas.
  */
 export type BoundaryLevel =
   | 'cycle'
@@ -30,34 +35,34 @@ const LEVEL_STYLE: Record<
   { border: string; bg: string; text: string; chip: string }
 > = {
   cycle: {
-    border: 'rgba(168, 85, 247, 0.55)',
-    bg: 'rgba(168, 85, 247, 0.045)',
-    text: 'text-purple-300',
-    chip: 'bg-purple-500/25 border-purple-400/50 text-purple-200',
+    border: 'rgba(168, 85, 247, 0.38)',
+    bg: 'rgba(168, 85, 247, 0.03)',
+    text: 'text-purple-300/70',
+    chip: 'text-purple-200/70',
   },
   prompt: {
-    border: 'rgba(20, 184, 166, 0.6)',
-    bg: 'rgba(20, 184, 166, 0.045)',
-    text: 'text-teal-300',
-    chip: 'bg-teal-500/25 border-teal-400/50 text-teal-100',
+    border: 'rgba(20, 184, 166, 0.4)',
+    bg: 'rgba(20, 184, 166, 0.03)',
+    text: 'text-teal-300/70',
+    chip: 'text-teal-100/70',
   },
   ticket: {
-    border: 'rgba(244, 114, 182, 0.6)',
-    bg: 'rgba(244, 114, 182, 0.05)',
-    text: 'text-pink-300',
-    chip: 'bg-pink-500/25 border-pink-400/50 text-pink-100',
+    border: 'rgba(244, 114, 182, 0.4)',
+    bg: 'rgba(244, 114, 182, 0.035)',
+    text: 'text-pink-300/70',
+    chip: 'text-pink-100/70',
   },
   checkpoint: {
-    border: 'rgba(245, 158, 11, 0.6)',
-    bg: 'rgba(245, 158, 11, 0.045)',
-    text: 'text-amber-300',
-    chip: 'bg-amber-500/25 border-amber-400/50 text-amber-100',
+    border: 'rgba(245, 158, 11, 0.4)',
+    bg: 'rgba(245, 158, 11, 0.03)',
+    text: 'text-amber-300/70',
+    chip: 'text-amber-100/70',
   },
   devevents: {
-    border: 'rgba(251, 146, 60, 0.6)',
-    bg: 'rgba(251, 146, 60, 0.05)',
-    text: 'text-orange-300',
-    chip: 'bg-orange-500/25 border-orange-400/50 text-orange-100',
+    border: 'rgba(251, 146, 60, 0.4)',
+    bg: 'rgba(251, 146, 60, 0.035)',
+    text: 'text-orange-300/70',
+    chip: 'text-orange-100/70',
   },
 };
 
@@ -72,18 +77,21 @@ export const BoundaryNode = memo(({ data }: NodeProps) => {
   };
   return (
     <div
-      className={`rounded-xl border-2 border-dashed pointer-events-none select-none overflow-hidden ${st.text}`}
+      className={`rounded-xl border border-dashed pointer-events-none select-none overflow-hidden ${st.text}`}
       style={style}
       aria-hidden
     >
       <div className="flex items-center gap-1.5 px-2.5 pt-1.5">
+        {/* P-057: plain dim label, no pill, truncated — the full text stays
+            available on hover via title */}
         <span
-          className={`text-[9px] font-mono uppercase tracking-widest px-1.5 py-px rounded border ${st.chip}`}
+          className={`text-[9px] font-mono uppercase tracking-widest truncate max-w-[200px] ${st.chip}`}
+          title={String(data.label || level)}
         >
           {data.label || level}
         </span>
         {data.count != null && (
-          <span className="text-[9px] font-mono opacity-70">{data.count}</span>
+          <span className="text-[9px] font-mono opacity-50">{data.count}</span>
         )}
       </div>
     </div>

@@ -43,18 +43,24 @@ export interface GroupSpec {
   emit?: boolean;
 }
 
-export const BOUNDARY_PAD_X = 12;
+export const BOUNDARY_PAD_X = 22;
 /** room for the level chip pinned to the top-left corner */
-export const BOUNDARY_PAD_TOP = 26;
-export const BOUNDARY_PAD_BOTTOM = 12;
+export const BOUNDARY_PAD_TOP = 34;
+export const BOUNDARY_PAD_BOTTOM = 22;
 /**
- * Rect gap once two groups are pushed clear. Content sits ≥12px inside its
- * rect on every side, so a 4px rect gap still leaves ≥28px card-to-card
- * clearance — the ≥24px acceptance contract holds after separation.
+ * P-057: rect gap once two groups are pushed clear — was 4px, which packed
+ * containers edge-to-edge and made the graph read as one dense slab. 24px of
+ * box-to-box air (plus the wider padding) is what actually de-clutters the
+ * view; the ≥24px card clearance contract only grows.
  */
-const SEPARATE_GAP = 4;
-/** hard stop so pathological data can never spin the pass forever */
-const MAX_SEPARATE_STEPS = 400;
+const SEPARATE_GAP = 24;
+/**
+ * P-058: hard stop so pathological data can never spin the pass forever.
+ * Raised 600 → 2000 because containment now also counts as a conflict
+ * (pop-out pushes resolve over 2–3 iterations each) and the evolution lens
+ * carries ~35 roster entries (15 cycles + ~18 checkpoints + frees).
+ */
+const MAX_SEPARATE_STEPS = 2000;
 
 interface Rect {
   x: number;
@@ -65,16 +71,6 @@ interface Rect {
 
 const intersects = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
-/** TRUE only for genuine partial overlap — full containment is nesting. */
-const partiallyOverlaps = (a: Rect, b: Rect): boolean => {
-  if (!intersects(a, b)) return false;
-  const aInB =
-    a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
-  const bInA =
-    b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
-  return !aInB && !bInA;
-};
 
 const collectContent = (g: GroupSpec, out: Set<string>): Set<string> => {
   for (const id of g.content) out.add(id);
@@ -220,6 +216,10 @@ export const buildLensGroups = (opts: {
     if (!presentIds.has(cpId)) return;
     const evIds = evBuckets[i];
     const docIds = docBuckets[i];
+    // P-057: a box around a LONE checkpoint card groups nothing — the card's
+    // own amber chrome already says "checkpoint", so skip the redundant box
+    // (the card becomes a free group in the separation pass instead).
+    if (evIds.length === 0 && docIds.length === 0) return;
     const children: GroupSpec[] = [];
     if (evIds.length > 0) {
       children.push({
@@ -234,7 +234,9 @@ export const buildLensGroups = (opts: {
     checkpointGroups.push({
       id: `bnd-cp-${cp.checkpoint_id}`,
       level: 'checkpoint',
-      label: cp.title || cp.summary || 'Checkpoint',
+      // P-057: short level label — the full title lives on the card, and as
+      // a chip it used to smear a long uppercase strip across the canvas
+      label: 'Checkpoint',
       count: 1 + evIds.length + docIds.length,
       content: [cpId, ...docIds],
       children,
@@ -357,7 +359,16 @@ export const buildBoundaryLayers = (
       for (let j = i + 1; j < tops.length && !moved; j++) {
         const b = rects.get(tops[j].id);
         if (!b) continue;
-        if (!partiallyOverlaps(a, b)) continue;
+        if (!intersects(a, b)) continue;
+        // P-058: the roster holds only TOP-LEVEL groups + free single cards —
+        // one roster rect fully containing another is NEVER legal nesting, it
+        // is a SWALLOW (a pushed group landing inside a third group, or a
+        // stray card swallowed by a boundary). The old `partiallyOverlaps`
+        // exemption treated every containment as nesting, so interpenetrating
+        // contents passed straight through and the audit reported them
+        // ("88 OVERLAP gap -134px"). True nesting (child group inside its
+        // parent) never reaches this pass — children are not roster entries —
+        // and the ancestor guard stays as defense-in-depth.
         if (isAncestor(tops[i].id, tops[j].id) || isAncestor(tops[j].id, tops[i].id)) {
           continue; // nesting, not an overlap
         }
