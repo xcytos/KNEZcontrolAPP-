@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import { Sidebar, View } from './Sidebar';
+import { NodeDetailPanel } from '../../features/fullviewer/panels/NodeDetailPanel';
 import { PresenceIndicator } from '../../features/presence/PresenceIndicator';
 import { PresenceState } from '../../domain/DataContracts';
 import { PlaygroundContainer } from '../../playgrounds/PlaygroundContainer';
@@ -65,7 +66,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           hidden={sidebarHidden}
           onLogoClick={() => setSidebarHidden(true)}
         />
-        
+
+        {/* P-066: global node-detail panel, docked against the left nav
+            sidebar (in-flow, so it renders for EVERY view — dashboard, chat,
+            playground… — and pushes content instead of overlaying it). */}
+        <NodeDetailPanel />
+
         <div className="flex-1 flex flex-col min-h-0 min-w-0 relative overflow-hidden">
           <header
             className="h-14 border-b border-zinc-800 flex items-center justify-between px-6 bg-zinc-900/50 backdrop-blur-sm shrink-0 cursor-pointer select-none"

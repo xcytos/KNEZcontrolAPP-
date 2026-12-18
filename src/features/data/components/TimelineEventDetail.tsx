@@ -121,14 +121,26 @@ export const formatTime = (dateStr: string) => {
 interface TimelineEventDetailProps {
   event: TimelineEvent;
   onClose: () => void;
+  /**
+   * P-066: when the HOST owns document display (the global node-detail
+   * sidebar), "View Full Document" must hand the doc back instead of calling
+   * onClose() — onClose unmounts the host and the internal DocumentViewer
+   * below would never render. Legacy callers omit it and keep the old
+   * set-viewing-document-then-close behavior.
+   */
+  onViewDocument?: (doc: Document) => void;
 }
 
 /**
  * The detail panel body (header + scrollable content). Callers wrap it in
- * their own container — SessionEvolutionChart uses the bottom sheet, the
- * relationship graph uses a right-side overlay.
+ * their own container — the global NodeDetailPanel sidebar (P-066), or the
+ * legacy per-viewer wrappers.
  */
-export const TimelineEventDetail: React.FC<TimelineEventDetailProps> = ({ event, onClose }) => {
+export const TimelineEventDetail: React.FC<TimelineEventDetailProps> = ({
+  event,
+  onClose,
+  onViewDocument,
+}) => {
   const [viewingDocument, setViewingDocument] = useState<Document | null>(null);
 
   return (
@@ -521,7 +533,14 @@ export const TimelineEventDetail: React.FC<TimelineEventDetailProps> = ({ event,
                       )}
                       <button
                         onClick={() => {
-                          setViewingDocument(event.data as Document);
+                          const doc = event.data as Document;
+                          if (onViewDocument) {
+                            // P-066: host keeps itself mounted and swaps to
+                            // its own document surface instead.
+                            onViewDocument(doc);
+                            return;
+                          }
+                          setViewingDocument(doc);
                           onClose();
                         }}
                         className="w-full mt-2 px-3 py-1.5 bg-pink-900/40 hover:bg-pink-900/60 border border-pink-700 rounded text-xs text-pink-200 transition-colors"

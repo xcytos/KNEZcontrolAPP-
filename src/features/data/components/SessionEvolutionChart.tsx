@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import {
   Target,
   FileText,
@@ -8,13 +8,13 @@ import {
   Maximize2,
 } from 'lucide-react';
 import {
-  TimelineEventDetail,
   getEventColor,
   getEventIcon,
   formatTime,
   parseIfNeeded,
 } from './TimelineEventDetail';
 import type { TimelineEvent } from './TimelineEventDetail';
+import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 
 interface SessionEvolutionChartProps {
   timeline: TimelineEvent[];
@@ -33,16 +33,12 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
   onOpenFullView,
   scrollTo,
 }) => {
-  const [selectedEvent, setSelectedEvent] = useState<TimelineEvent | null>(null);
+  // P-066: selection lives in the App-level NodeDetailContext, so the detail
+  // sidebar survives timeline <-> graph <-> prompts switches (the old local
+  // bottom sheet unmounted on every view change).
+  const { detail, toggleDetail } = useNodeDetail();
   // P-052.3.2: scroll container for stat-dot jumps
   const scrollRef = React.useRef<HTMLDivElement>(null);
-
-  // Auto-expand when event is selected - for ALL event types
-  useEffect(() => {
-    if (!selectedEvent) {
-      // Reset when no event selected
-    }
-  }, [selectedEvent]);
 
   // Normalize timestamp to UTC milliseconds for consistent sorting
   const normalizeTimestamp = (dateStr: string): number => {
@@ -162,7 +158,16 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
                 const colors = getEventColor(event.type);
                 const Icon = getEventIcon(event.type);
                 const timeData = formatTime(event.timestamp);
-                const isSelected = selectedEvent === event;
+                const eventId = `${event.type}:${event.timestamp}:${idx}`;
+                const isSelected = detail?.id === eventId;
+                const openDetail = () =>
+                  toggleDetail({
+                    kind: event.type,
+                    id: eventId,
+                    source: 'timeline',
+                    title: event.data?.title || event.type,
+                    event,
+                  });
 
                 // Parse JSON fields if needed (shared helper — P-044)
                 const memories = parseIfNeeded(event.data?.learned_memories);
@@ -233,7 +238,7 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
                     {/* Timeline Dot */}
                     <div className="absolute left-0 top-0 flex items-center gap-4">
                       <button
-                        onClick={() => setSelectedEvent(isSelected ? null : event)}
+                        onClick={openDetail}
                         className={`w-16 h-16 rounded-full ${colors.bg} border-4 ${colors.border} flex items-center justify-center shadow-xl transition-all duration-200 hover:scale-110 ${
                           isSelected ? 'ring-4 ring-white ring-offset-2 ring-offset-zinc-950 scale-110' : ''
                         }`}
@@ -244,7 +249,7 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
 
                     {/* Event Card */}
                     <button
-                      onClick={() => setSelectedEvent(isSelected ? null : event)}
+                      onClick={openDetail}
                       className={`w-full text-left bg-zinc-900/80 border rounded-lg p-4 hover:bg-zinc-800/80 transition-all duration-200 ${
                         isSelected
                           ? getSelectedClass(colors)
@@ -322,13 +327,8 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
         )}
       </div>
 
-      {/* Selected Event Detail Panel — shared TimelineEventDetail (P-044) */}
-      {selectedEvent && (
-        <div className="border-t border-zinc-800 bg-zinc-900/95 backdrop-blur-sm flex-shrink-0 max-h-[50vh] min-h-0 flex flex-col">
-          <TimelineEventDetail event={selectedEvent} onClose={() => setSelectedEvent(null)} />
-        </div>
-      )}
-
+      {/* P-066: the bottom sheet is gone — selection renders in the global
+          NodeDetailPanel sidebar, which persists across viewer switches. */}
     </div>
   );
 };

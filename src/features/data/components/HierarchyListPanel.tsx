@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronRight, ChevronDown, Search, X, Folder, FolderOpen, Circle, FileText, GitBranch } from 'lucide-react';
 import type { GraphFocus, ScopeProject } from '../utils/graphScope';
+import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 
 /**
  * Lightweight hierarchy list for the Graph lens (T-GRAPH-02).
@@ -104,6 +105,9 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
 
   const emitHover = (focus: GraphFocus | null) => onHoverChange(focus);
   const emitLock = (focus: GraphFocus) => onFocusLock(focus);
+  // P-066: list rows open the SAME detail sidebar as graph/timeline nodes —
+  // one selection context shared by every viewer.
+  const { toggleDetail } = useNodeDetail();
 
   // T-CPSTAT: two per-session stats — documents (Postgres count from the
   // host) + checkpoints (batched SQLite aggregate on the session row),
@@ -152,7 +156,16 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
           style={{ paddingLeft: 8 + depth * 12 }}
           onMouseEnter={() => emitHover({ type: 'project', id: pid, label: project.project_name })}
           onMouseLeave={() => emitHover(null)}
-          onClick={() => emitLock({ type: 'project', id: pid, label: project.project_name })}
+          onClick={() => {
+            emitLock({ type: 'project', id: pid, label: project.project_name });
+            toggleDetail({
+              kind: 'project',
+              id: `project:${pid}`,
+              source: 'hierarchy',
+              title: project.project_name || pid,
+              data: { project, sessionCount: projectSessions.length },
+            });
+          }}
         >
           {projectSessions.length > 0 ? (
             <button
@@ -203,7 +216,20 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
               style={{ paddingLeft: 30 + depth * 12 }}
               onMouseEnter={() => emitHover({ type: 'session', id: sid, label: s.display_id || s.name })}
               onMouseLeave={() => emitHover(null)}
-              onClick={() => emitLock({ type: 'session', id: sid, label: s.display_id || s.name })}
+              onClick={() => {
+                emitLock({ type: 'session', id: sid, label: s.display_id || s.name });
+                toggleDetail({
+                  kind: 'session',
+                  id: `session:${sid}`,
+                  source: 'hierarchy',
+                  title: s.display_id || s.name || sid,
+                  data: {
+                    session: s,
+                    documentCount: docCounts?.[sid] ?? s.document_count ?? 0,
+                    checkpointCount: s.checkpoint_count ?? 0,
+                  },
+                });
+              }}
             >
               <Circle
                 className={`w-2 h-2 flex-shrink-0 fill-current ${STATUS_DOT[s.status] || 'bg-zinc-500'}`}
@@ -306,7 +332,20 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
                   style={{ paddingLeft: 12 }}
                   onMouseEnter={() => emitHover({ type: 'session', id: sid, label: s.display_id || s.name })}
                   onMouseLeave={() => emitHover(null)}
-                  onClick={() => emitLock({ type: 'session', id: sid, label: s.display_id || s.name })}
+                  onClick={() => {
+                    emitLock({ type: 'session', id: sid, label: s.display_id || s.name });
+                    toggleDetail({
+                      kind: 'session',
+                      id: `session:${sid}`,
+                      source: 'hierarchy',
+                      title: s.display_id || s.name || sid,
+                      data: {
+                        session: s,
+                        documentCount: docCounts?.[sid] ?? s.document_count ?? 0,
+                        checkpointCount: s.checkpoint_count ?? 0,
+                      },
+                    });
+                  }}
                 >
                   <Circle className={`w-2 h-2 flex-shrink-0 fill-current ${STATUS_DOT[s.status] || 'bg-zinc-500'}`} />
                   <span className="font-mono text-[10px] text-blue-300/90 flex-shrink-0">{s.display_id || ''}</span>

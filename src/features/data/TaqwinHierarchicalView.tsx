@@ -34,7 +34,7 @@ import { SessionEvolutionFullView } from './components/SessionEvolutionFullView'
 import { genericSqliteService, escapeSqlString } from '../../services/data/GenericSqliteService';
 import { sortDocuments } from '../../utils/sort';
 import { DocumentList, Document } from './components/DocumentList';
-import { DocumentDetailPanel } from './components/DocumentDetailPanel';
+import { useNodeDetail } from '../fullviewer/NodeDetailContext';
 import { ensurePostgresConnection } from '../../services/data/PostgresConnectionManager';
 import { RelationshipGraph } from './components/RelationshipGraph';
 import { useToast } from '../../components/ui/Toast';
@@ -93,7 +93,18 @@ export const TaqwinHierarchicalView: React.FC<{
   const [gitStats, setGitStats] = useState<GitStats | null>(null);
   const [sessionDocuments, setSessionDocuments] = useState<Document[]>([]);
   const [projectDocuments, setProjectDocuments] = useState<Document[]>([]);
-  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
+  // P-066: documents open in the GLOBAL detail sidebar (the local
+  // DocumentDetailPanel was only a thin DocumentViewer wrapper) — one
+  // document surface shared with the graph, timeline and prompts views.
+  const { openDetail } = useNodeDetail();
+  const openDocument = (doc: Document) =>
+    openDetail({
+      kind: 'document',
+      id: String(doc.document_id),
+      source: 'hierarchy',
+      title: doc.title,
+      document: doc,
+    });
   const [allDocuments, setAllDocuments] = useState<Document[]>([]);
   
   // UI state
@@ -884,7 +895,7 @@ export const TaqwinHierarchicalView: React.FC<{
                         </div>
     <DocumentList
       documents={sortDocuments(sessionDocuments)}
-      onDocumentClick={(doc) => setSelectedDocument(doc)}
+      onDocumentClick={(doc) => openDocument(doc)}
       compact={true}
       showSessionInfo={false}
     />
@@ -1137,7 +1148,7 @@ export const TaqwinHierarchicalView: React.FC<{
                   {projectDocuments.length > 0 ? (
               <DocumentList
                 documents={sortDocuments(projectDocuments)}
-                onDocumentClick={(doc) => setSelectedDocument(doc)}
+                onDocumentClick={(doc) => openDocument(doc)}
                 compact={true}
                 showSessionInfo={true}
               />
@@ -1490,7 +1501,7 @@ export const TaqwinHierarchicalView: React.FC<{
                           <div className="p-3">
                             <DocumentList
                               documents={sortDocuments(sessionDocuments)}
-                              onDocumentClick={(doc) => setSelectedDocument(doc)}
+                              onDocumentClick={(doc) => openDocument(doc)}
                               compact={true}
                               showSessionInfo={false}
                             />
@@ -1594,13 +1605,7 @@ export const TaqwinHierarchicalView: React.FC<{
         </div>
       )}
 
-      {/* Document Detail Panel */}
-      {selectedDocument && (
-        <DocumentDetailPanel
-          document={selectedDocument}
-          onClose={() => setSelectedDocument(null)}
-        />
-      )}
+      {/* P-066: document detail now renders in the global NodeDetailPanel */}
 
       {/* Relationship Graph */}
       {showRelationshipGraph && (
@@ -1622,7 +1627,7 @@ export const TaqwinHierarchicalView: React.FC<{
             setShowRelationshipGraph(false);
             const doc = allDocuments.find(d => d.document_id === documentId);
             if (doc) {
-              setSelectedDocument(doc);
+              openDocument(doc);
             }
           }}
         />

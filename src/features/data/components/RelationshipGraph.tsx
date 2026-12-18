@@ -41,10 +41,8 @@ import {
   layoutRadialCluster,
 } from './layout/engines';
 import type { EngineId, AutoEngineResult } from './layout/engines';
-import { formatDateOnly } from '../../../utils/datetime';
 import { usePersistedState } from '../../../hooks/usePersistedState';
-import { TimelineEventDetail } from './TimelineEventDetail';
-import type { TimelineEvent } from './TimelineEventDetail';
+import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 // P-061: layout math + buildCheckpointBlocks extracted to layout/lensBlocks.ts
 // — this module must export ONLY the component, or Vite Fast Refresh
 // invalidates it (full reload) on every edit.
@@ -61,17 +59,12 @@ import {
   DOCLIST_W,
   DOCLIST_SIDE_GAP,
   DOCLIST_BELOW_GAP,
-  PROMPT_W,
-  promptPreview,
-  estimatePromptHeight,
-  estimateTicketHeight,
+  attachLensExtras,
   estimateDocListHeight,
   nodeSize,
   attachEdgeHandles,
   CpPlacement,
   buildCheckpointBlocks,
-  TICKET_GAP,
-  TICKET_GROUP_GAP,
 } from './layout/lensBlocks';
 
 interface RelationshipGraphProps {
@@ -239,6 +232,17 @@ const markLatestNodes = (nodes: Node[]): Node[] => {
 };
 
 
+// P-064: stable identities for ABSENT optional graph data. The destructuring
+// below uses these instead of `= []` default params — a default array is
+// allocated FRESH on every render, which re-identifies every downstream memo
+// (finalNodes → lensContent → boundary layers → nodesWithViewer) and re-fires
+// the setNodes sync effect each render, driving React into
+// "Maximum update depth exceeded" (the Graph/Dashboard lens crash). Module
+// constants keep identity stable so the memo chain only recomputes on real
+// data changes; the evolution view passes real arrays and never hit this.
+const NO_IMPROVISED: NonNullable<RelationshipGraphProps['graphImprovised']> = [];
+const NO_TICKETS: NonNullable<RelationshipGraphProps['graphTickets']> = [];
+
 export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   projects,
   allSessions,
@@ -261,8 +265,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   graphEvents,
   graphPrompts,
   // P-055.2: improvised versions + tickets feed the PROMPT/TICKET boundaries
-  graphImprovised = [],
-  graphTickets = [],
+  // P-064: stable module constants — see NO_IMPROVISED/NO_TICKETS above.
+  graphImprovised = NO_IMPROVISED,
+  graphTickets = NO_TICKETS,
   cycleStats,
   dataErrors,
   viewerSessionId,
@@ -307,8 +312,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     sessionId: string;
     projectId: string;
   } | null>(null);
-  // P-044: checkpoint/event "View Details" opens the shared timeline detail UI
-  const [detailEvent, setDetailEvent] = useState<TimelineEvent | null>(null);
+  // P-066: node detail moved to the App-level NodeDetailContext — the graph
+  // no longer owns a floating card or a TimelineEvent overlay.
+  const { detail: nodeDetail, openDetail } = useNodeDetail();
   // P-050: nodes glowing as the "current location" after Locate is pressed
   const [locateIds, setLocateIds] = useState<string[]>([]);
   // P-054.2: ONE cancellable blink timer — stacking setTimeouts per press
@@ -1136,95 +1142,11 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // hang off the raw prompt they derive from — versions in a column UNDER the
   // prompt, tickets in a stack to its RIGHT — then the whole set is re-solved
   // so the new cards never overlap an existing one.
+  // P-063: the io column + ticket stacks live in attachLensExtras (lensBlocks)
+  // — the audit system runs this EXACT placement code. This memo only unions
+  // the extras with the solved cards and re-solves the whole set.
   const lensContent = useMemo(() => {
-    const promptByRawId = new Map<string, Node>();
-    for (const n of finalNodes) {
-      if (n.type !== 'prompt') continue;
-      const pd = n.data?.promptData || {};
-      promptByRawId.set(String(pd.prompt_id ?? n.id.replace(/^prompt-/, '')), n);
-    }
-    if (promptByRawId.size === 0) return finalNodes;
-
-    // P-057: more air between the raw prompt, its improvised versions and the
-    // ticket column (was 28) — pre-satisfies the solver's 24px pad with room
-    // to spare so the stack reads as separate cards, not one slab.
-    const GAP = 36;
-    const impByPrompt = new Map<string, typeof graphImprovised>();
-    for (const imp of graphImprovised) {
-      const list = impByPrompt.get(imp.promptId) || [];
-      list.push(imp);
-      impByPrompt.set(imp.promptId, list);
-    }
-    const tktByPrompt = new Map<string, typeof graphTickets>();
-    for (const tkt of graphTickets) {
-      const list = tktByPrompt.get(tkt.promptId) || [];
-      list.push(tkt);
-      tktByPrompt.set(tkt.promptId, list);
-    }
-
-    const extra: Node[] = [];
-    // P-061 req 2: bottom of the previous ticket GROUP in this column — a new
-    // group never starts within TICKET_GROUP_GAP (≥ 2× the uniform in-group
-    // gap) of it.
-    let lastTicketStack: { x: number; bottom: number } | null = null;
-    promptByRawId.forEach((pNode, rawId) => {
-      const pd = pNode.data?.promptData || {};
-      const num =
-        pd.prompt_number != null ? `P${String(pd.prompt_number).padStart(3, '0')}` : 'Prompt';
-      const imps = [...(impByPrompt.get(rawId) || [])].sort(
-        (a, b) => a.iterationNo - b.iterationNo,
-      );
-      let cursorY = pNode.position.y + estimatePromptHeight(pNode.data?.text) + GAP;
-      for (const imp of imps) {
-        const text = promptPreview(imp.text);
-        extra.push({
-          id: imp.id,
-          type: 'improvised',
-          position: { x: pNode.position.x, y: cursorY },
-          data: {
-            title: num,
-            text,
-            // display version: iteration_no 0 → v1
-            version: imp.iterationNo + 1,
-            timestamp: imp.timestamp,
-          },
-        } as Node);
-        cursorY += estimatePromptHeight(text) + GAP;
-      }
-      const tkts = tktByPrompt.get(rawId) || [];
-      if (tkts.length) {
-        const heights = tkts.map(t => estimateTicketHeight(promptPreview(t.text)));
-        const groupH =
-          heights.reduce((s, h) => s + h, 0) + TICKET_GAP * (heights.length - 1);
-        // P-061 req 1: the prompt card sits at the CENTER of its ticket
-        // group — a taller group starts above the prompt top (dy < 0).
-        let tY =
-          pNode.position.y + (estimatePromptHeight(pNode.data?.text) - groupH) / 2;
-        // P-061 req 2: never start this group inside the previous group's
-        // TICKET_GROUP_GAP when both live in the same column.
-        if (lastTicketStack && Math.abs(lastTicketStack.x - pNode.position.x) < 8) {
-          tY = Math.max(tY, lastTicketStack.bottom + TICKET_GROUP_GAP);
-        }
-        let y = tY;
-        tkts.forEach((tkt, k) => {
-          const text = promptPreview(tkt.text);
-          extra.push({
-            id: tkt.id,
-            type: 'ticket',
-            position: { x: pNode.position.x + PROMPT_W + GAP, y },
-            data: {
-              title: tkt.title,
-              text,
-              status: tkt.status,
-              priority: tkt.priority,
-              timestamp: tkt.timestamp,
-            },
-          } as Node);
-          y += heights[k] + TICKET_GAP;
-        });
-        lastTicketStack = { x: pNode.position.x, bottom: y - TICKET_GAP };
-      }
-    });
+    const extra = attachLensExtras(finalNodes, graphImprovised || [], graphTickets || []);
     if (extra.length === 0) return finalNodes;
     // P-058: 80 → 240 iterations — this pass re-solves EVERY card (base +
     // checkpoints + prompts + improvised + tickets ≈ 146 nodes) after the
@@ -2228,20 +2150,117 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
       });
   }, [edges, filteredNodes, highlightIds, selectedNode, nodes]);
 
+  // P-066: ONE click → the global detail sidebar. Replaces the old floating
+  // top-right card + its second-step "View Details" overlay.
+  const openNodeDetail = useCallback(
+    (node: Node) => {
+      const d = node.data || {};
+      const base = { id: node.id, source: 'graph' as const };
+      switch (node.type) {
+        case 'checkpoint': {
+          const cp = d.checkpoint;
+          openDetail({
+            ...base,
+            kind: 'checkpoint',
+            title: d.title || d.checkpointId || node.id,
+            event: {
+              type: 'checkpoint',
+              timestamp: cp?.created_at || new Date().toISOString(),
+              data: cp || { checkpoint_id: d.checkpointId, title: d.title },
+            },
+          });
+          return;
+        }
+        case 'event':
+          openDetail({
+            ...base,
+            kind: 'event',
+            title: d.title || node.id,
+            event: {
+              type: d.eventType === 'dev_event' ? 'dev_event' : 'event',
+              timestamp: d.timestamp || new Date().toISOString(),
+              data: d.eventData || { title: d.title },
+            },
+          });
+          return;
+        case 'prompt':
+          openDetail({
+            ...base,
+            kind: 'prompt',
+            title: d.title || node.id,
+            event: {
+              type: 'prompt',
+              timestamp: d.timestamp || new Date().toISOString(),
+              data: d.promptData || { title: d.title, raw_text: d.text },
+            },
+          });
+          return;
+        case 'project':
+          openDetail({
+            ...base,
+            kind: 'project',
+            title: d.project?.project_name || node.id,
+            data: d,
+          });
+          return;
+        case 'session':
+          openDetail({
+            ...base,
+            kind: 'session',
+            title: d.session?.name || node.id,
+            data: d,
+          });
+          return;
+        case 'improvised':
+          openDetail({
+            ...base,
+            kind: 'improvised',
+            title: String(d.title || d.text || node.id),
+            data: d,
+          });
+          return;
+        case 'ticket':
+          openDetail({
+            ...base,
+            kind: 'ticket',
+            title: String(d.title || node.id),
+            data: d,
+          });
+          return;
+        case 'doclist':
+        case 'projectdoclist':
+          openDetail({
+            ...base,
+            kind: node.type,
+            title: node.type === 'doclist' ? 'Session documents' : 'Project documents',
+            data: d,
+          });
+          return;
+        default:
+          // boundary / docviewer nodes are containers or their own UI
+          return;
+      }
+    },
+    [openDetail],
+  );
+
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
     setSelectedNode(node);
+    openNodeDetail(node);
     // T-MSW-02: clicking a project BLOCK also locks the bridge focus so that
     // project's sessions open (same behavior as clicking it in the list).
     if (node.type === 'project' && onProjectFocus) {
       const projectId = node.data?.project?.project_id || node.id.replace(/^project-/, '');
       onProjectFocus(projectId);
     }
-  }, [onProjectFocus]);
+  }, [openNodeDetail, onProjectFocus]);
 
   // ESC: first press clears selection, second closes (overlay only —
   // embedded graphs live inside host modals that own their ESC semantics).
+  // P-066: while the global detail sidebar is open, ESC belongs to IT — one
+  // press closes the panel, the next press falls through to the graph.
   useEffect(() => {
-    if (variant !== 'overlay') return;
+    if (variant !== 'overlay' || nodeDetail) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setSelectedNode(prev => {
@@ -2260,7 +2279,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [variant, onClose]);
+  }, [variant, onClose, nodeDetail]);
 
   // Navigate away from the graph; only overlay mode owns closing the layer
   const handleNavigateAway = useCallback((navigate: () => void) => {
@@ -2560,205 +2579,6 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           </div>
         )}
 
-        {/* Selected Node Detail Panel */}
-        {selectedNode && (
-          <div className="absolute top-4 right-4 w-80 max-w-[calc(100%-2rem)] bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl p-4 z-30">
-            <div className="flex items-start justify-between mb-3">
-              <div>
-                <div className="text-xs text-zinc-500 uppercase">{selectedNode.type}</div>
-                <div className="text-sm font-semibold text-zinc-100 mt-1">
-                  {selectedNode.type === 'project' && selectedNode.data.project.project_name}
-                  {selectedNode.type === 'session' && selectedNode.data.session.name}
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedNode(null)}
-                className="p-1 hover:bg-zinc-800 rounded transition-colors"
-              >
-                <X className="w-4 h-4 text-zinc-400" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-sm">
-              {selectedNode.type === 'project' && (
-                <>
-                  <div className="flex justify-between text-zinc-400">
-                    <span>Sessions:</span>
-                    <span className="text-zinc-200">{selectedNode.data.sessionCount}</span>
-                  </div>
-                  <div className="flex justify-between text-zinc-400">
-                    <span>Documents:</span>
-                    <span className="text-zinc-200">{selectedNode.data.documentCount}</span>
-                  </div>
-                  <div className="text-xs text-zinc-500 mt-2 font-mono break-all">
-                    {selectedNode.data.project.project_path}
-                  </div>
-                </>
-              )}
-
-              {selectedNode.type === 'session' && (
-                <>
-                  <div className="flex justify-between text-zinc-400">
-                    <span>Display ID:</span>
-                    <span className="text-zinc-200 font-mono">{selectedNode.data.session.display_id}</span>
-                  </div>
-                  <div className="flex justify-between text-zinc-400">
-                    <span>Documents:</span>
-                    <span className="text-zinc-200">{selectedNode.data.documentCount}</span>
-                  </div>
-                  <div className="text-xs text-zinc-500 mt-2">
-                    {formatDateOnly(selectedNode.data.session.created_at)}
-                  </div>
-                </>
-              )}
-
-              {/* P-044: checkpoint stats — memories / decisions / learnings */}
-              {selectedNode.type === 'checkpoint' && (() => {
-                const cp = selectedNode.data.checkpoint || {};
-                const count = (v: any) => {
-                  let p = v;
-                  if (typeof p === 'string') {
-                    try { p = JSON.parse(p || '[]'); } catch { p = []; }
-                  }
-                  return Array.isArray(p) ? p.length : 0;
-                };
-                const stats = [
-                  { label: 'memories', value: count(cp.learned_memories), color: 'text-blue-300' },
-                  { label: 'decisions', value: count(cp.decisions), color: 'text-orange-300' },
-                  { label: 'learnings', value: count(cp.findings), color: 'text-yellow-300' },
-                ];
-                return (
-                  <>
-                    <div className="flex justify-between text-zinc-400">
-                      <span>Checkpoint ID:</span>
-                      <span className="text-zinc-200 font-mono break-all ml-2" title={selectedNode.data.checkpointId}>
-                        {selectedNode.data.checkpointId}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5 mt-3">
-                      {stats.map(s => (
-                        <div key={s.label} className="bg-zinc-950/60 border border-zinc-800 rounded-md py-1.5 flex flex-col items-center">
-                          <span className={`text-sm font-bold font-mono ${s.color}`}>{s.value}</span>
-                          <span className="text-[9px] uppercase tracking-wide text-zinc-500">{s.label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                );
-              })()}
-
-              {/* P-044: event summary — files changed feeds the shared detail */}
-              {selectedNode.type === 'event' && (() => {
-                const d = selectedNode.data.eventData || {};
-                let content: any = d.content;
-                if (typeof content === 'string') {
-                  try { content = JSON.parse(content); } catch { content = null; }
-                }
-                const files = content?.data?.files || d.files;
-                const fileCount = Array.isArray(files) ? files.length : 0;
-                return (
-                  <>
-                    <div className="text-zinc-200 text-sm font-medium leading-snug">
-                      {selectedNode.data.title}
-                    </div>
-                    <div className="flex justify-between text-zinc-400 mt-2">
-                      <span>Time:</span>
-                      <span className="text-zinc-200 font-mono text-xs">
-                        {formatDateOnly(selectedNode.data.timestamp)}
-                      </span>
-                    </div>
-                    {fileCount > 0 && (
-                      <div className="flex justify-between text-zinc-400">
-                        <span>Files changed:</span>
-                        <span className="text-cyan-300 font-mono">{fileCount}</span>
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-
-              {/* P-051: prompt summary — full raw text lives in the detail
-                  overlay (TimelineEventDetail prompt section) */}
-              {selectedNode.type === 'prompt' && (() => {
-                const d = selectedNode.data.promptData || {};
-                const status = d.status || d.processing_status;
-                return (
-                  <>
-                    <div className="text-teal-300 text-sm font-medium leading-snug break-words">
-                      {selectedNode.data.title} · Prompt
-                    </div>
-                    <div className="flex justify-between text-zinc-400 mt-2">
-                      <span>Time:</span>
-                      <span className="text-zinc-200 font-mono text-xs">
-                        {formatDateOnly(selectedNode.data.timestamp)}
-                      </span>
-                    </div>
-                    {status && (
-                      <div className="flex justify-between text-zinc-400">
-                        <span>Status:</span>
-                        <span className="text-teal-300 font-mono text-xs">{status}</span>
-                      </div>
-                    )}
-                    <div className="mt-3 text-zinc-300 text-xs leading-relaxed whitespace-pre-wrap break-words">
-                      {String(d.raw_text || selectedNode.data.text || '')}
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-
-            <button
-              onClick={() => {
-                if (selectedNode.type === 'checkpoint') {
-                  const cp = selectedNode.data.checkpoint;
-                  setDetailEvent({
-                    type: 'checkpoint',
-                    timestamp: cp?.created_at || new Date().toISOString(),
-                    data: cp || {
-                      checkpoint_id: selectedNode.data.checkpointId,
-                      title: selectedNode.data.title,
-                    },
-                  });
-                } else if (selectedNode.type === 'event') {
-                  setDetailEvent({
-                    type: selectedNode.data.eventType === 'dev_event' ? 'dev_event' : 'event',
-                    timestamp: selectedNode.data.timestamp,
-                    data: selectedNode.data.eventData || { title: selectedNode.data.title },
-                  });
-                } else if (selectedNode.type === 'prompt') {
-                  // P-051: reuse the shared prompt detail (full raw text, badges)
-                  setDetailEvent({
-                    type: 'prompt',
-                    timestamp: selectedNode.data.timestamp,
-                    data: selectedNode.data.promptData || { title: selectedNode.data.title },
-                  });
-                } else if (selectedNode.data.onNavigate) {
-                  handleNavigateAway(selectedNode.data.onNavigate);
-                }
-              }}
-              className="w-full mt-4 px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded text-sm font-medium transition-colors"
-            >
-              View Details
-            </button>
-          </div>
-        )}
-
-        {/* Document viewer node is the selection UI — no floating top-right card */}
-
-        {/* P-044: shared timeline detail overlay (checkpoint / event nodes) */}
-        {detailEvent && (
-          <div
-            className="absolute inset-0 z-40 bg-zinc-950/90 flex justify-end"
-            onClick={() => setDetailEvent(null)}
-          >
-            <div
-              className="w-full sm:w-[560px] max-w-full h-full bg-zinc-900 border-l border-zinc-800 shadow-2xl flex flex-col"
-              onClick={e => e.stopPropagation()}
-            >
-              <TimelineEventDetail event={detailEvent} onClose={() => setDetailEvent(null)} />
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

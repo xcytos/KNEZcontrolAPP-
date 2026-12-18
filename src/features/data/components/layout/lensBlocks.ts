@@ -245,6 +245,135 @@ export const attachEdgeHandles = (edges: Edge[], nodes: Node[]): Edge[] => {
   });
 };
 
+// ── P-063: lens extras — the io column + ticket stacks ──────────────────
+// Extracted from RelationshipGraph's lensContent so the component and the
+// P-063 audit system run the EXACT same placement code (single source of
+// truth; also keeps the component file export-clean for Fast Refresh).
+
+/** One improvised prompt version (iteration) as the lens renders it. */
+export interface LensIoRow {
+  id: string;
+  promptId: string;
+  iterationNo: number;
+  text: string;
+  timestamp?: string;
+}
+
+/** One ticket card as the lens renders it. */
+export interface LensTicketRow {
+  id: string;
+  promptId: string;
+  title?: string;
+  text: string;
+  status?: string;
+  priority?: string;
+  timestamp?: string;
+}
+
+/**
+ * Builds ONLY the extra cards that hang off the prompt nodes in `lensNodes`:
+ *   - improvised versions in a column BELOW their prompt (uniform IO_GAP);
+ *   - ticket stacks to the RIGHT of their prompt, vertically CENTERED on the
+ *     card (P-061 req 1), uniform TICKET_GAP inside a group, never starting
+ *     within TICKET_GROUP_GAP of the previous same-column group (req 2).
+ * Returns [] when there is nothing to attach — the caller then keeps the
+ * input untouched and skips the re-solve pass.
+ */
+export const attachLensExtras = (
+  lensNodes: Node[],
+  improvised: LensIoRow[],
+  tickets: LensTicketRow[],
+): Node[] => {
+  const promptByRawId = new Map<string, Node>();
+  for (const n of lensNodes) {
+    if (n.type !== 'prompt') continue;
+    const pd = n.data?.promptData || {};
+    promptByRawId.set(String(pd.prompt_id ?? n.id.replace(/^prompt-/, '')), n);
+  }
+  if (promptByRawId.size === 0) return [];
+
+  // P-057 air (36px) between a prompt, its improvised versions and the
+  // ticket column — pre-satisfies the solver's 24px pad with room to spare.
+  const GAP = IO_GAP;
+
+  const impByPrompt = new Map<string, LensIoRow[]>();
+  for (const imp of improvised) {
+    const list = impByPrompt.get(imp.promptId) || [];
+    list.push(imp);
+    impByPrompt.set(imp.promptId, list);
+  }
+  const tktByPrompt = new Map<string, LensTicketRow[]>();
+  for (const tkt of tickets) {
+    const list = tktByPrompt.get(tkt.promptId) || [];
+    list.push(tkt);
+    tktByPrompt.set(tkt.promptId, list);
+  }
+
+  const extra: Node[] = [];
+  // P-061 req 2: bottom of the previous ticket GROUP in this column — a new
+  // group never starts within TICKET_GROUP_GAP (≥ 2× the uniform in-group
+  // gap) of it.
+  let lastTicketStack: { x: number; bottom: number } | null = null;
+  promptByRawId.forEach((pNode, rawId) => {
+    const pd = pNode.data?.promptData || {};
+    const num =
+      pd.prompt_number != null ? `P${String(pd.prompt_number).padStart(3, '0')}` : 'Prompt';
+    const imps = [...(impByPrompt.get(rawId) || [])].sort(
+      (a, b) => a.iterationNo - b.iterationNo,
+    );
+    let cursorY = pNode.position.y + estimatePromptHeight(pNode.data?.text) + GAP;
+    for (const imp of imps) {
+      const text = promptPreview(imp.text);
+      extra.push({
+        id: imp.id,
+        type: 'improvised',
+        position: { x: pNode.position.x, y: cursorY },
+        data: {
+          title: num,
+          text,
+          // display version: iteration_no 0 → v1
+          version: imp.iterationNo + 1,
+          timestamp: imp.timestamp,
+        },
+      } as Node);
+      cursorY += estimatePromptHeight(text) + GAP;
+    }
+    const tkts = tktByPrompt.get(rawId) || [];
+    if (tkts.length) {
+      const heights = tkts.map(t => estimateTicketHeight(promptPreview(t.text)));
+      const groupH =
+        heights.reduce((s, h) => s + h, 0) + TICKET_GAP * (heights.length - 1);
+      // P-061 req 1: the prompt card sits at the CENTER of its ticket
+      // group — a taller group starts above the prompt top (dy < 0).
+      let tY = pNode.position.y + (estimatePromptHeight(pNode.data?.text) - groupH) / 2;
+      // P-061 req 2: never start this group inside the previous group's
+      // TICKET_GROUP_GAP when both live in the same column.
+      if (lastTicketStack && Math.abs(lastTicketStack.x - pNode.position.x) < 8) {
+        tY = Math.max(tY, lastTicketStack.bottom + TICKET_GROUP_GAP);
+      }
+      let y = tY;
+      tkts.forEach((tkt, k) => {
+        const text = promptPreview(tkt.text);
+        extra.push({
+          id: tkt.id,
+          type: 'ticket',
+          position: { x: pNode.position.x + PROMPT_W + GAP, y },
+          data: {
+            title: tkt.title,
+            text,
+            status: tkt.status,
+            priority: tkt.priority,
+            timestamp: tkt.timestamp,
+          },
+        } as Node);
+        y += heights[k] + TICKET_GAP;
+      });
+      lastTicketStack = { x: pNode.position.x, bottom: y - TICKET_GAP };
+    }
+  });
+  return extra;
+};
+
 /**
  * P-031.2 / P-035: checkpoint blocks + their event children, placement-aware.
  *  - 'vertical'    → vertical org-chart chain under the viewed session, events

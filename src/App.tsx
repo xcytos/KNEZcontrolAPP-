@@ -3,6 +3,9 @@ import { MainLayout } from './components/layout/MainLayout';
 import { View } from './components/layout/Sidebar';
 import { FullViewer } from './features/fullviewer/FullViewer';
 import { FullViewerProvider } from './features/fullviewer/FullViewerContext';
+// P-066: global node-detail state (shared selection; the panel host lives in
+// MainLayout so it docks against the left nav sidebar for every view).
+import { NodeDetailProvider } from './features/fullviewer/NodeDetailContext';
 import { PresenceState, McpRegistrySnapshot } from './domain/DataContracts';
 import { knezClient } from './services/knez/KnezClient';
 import { chatService } from './services/ChatService';
@@ -346,6 +349,10 @@ function AppContent() {
 
   return (
 <PlaygroundProvider>
+      {/* P-066: global node-detail state wraps the WHOLE layout — MainLayout
+          docks the panel against the left nav sidebar so it renders for every
+          view, and the selection survives lens/view switches. */}
+      <NodeDetailProvider>
       <MainLayout
         activeView={activeView}
         onViewChange={handleViewChange}
@@ -453,6 +460,7 @@ function AppContent() {
 onForceStart={launchAndConnect}
         />}
     </MainLayout>
+      </NodeDetailProvider>
     </PlaygroundProvider>
   );
 }

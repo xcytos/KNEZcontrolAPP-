@@ -9,6 +9,9 @@ interface DocumentViewerProps {
   document: Document;
   onClose: () => void;
   showMetadataByDefault?: boolean;
+  /** P-066: render INSIDE the global node-detail sidebar instead of as a
+   *  fixed right-half overlay (same body, no fixed positioning). */
+  inline?: boolean;
 }
 
 /**
@@ -20,6 +23,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   document,
   onClose,
   showMetadataByDefault = false,
+  inline = false,
 }) => {
   const [showMetadata, setShowMetadata] = useState(showMetadataByDefault);
 
@@ -54,7 +58,13 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   // formatDateTime imported from utils/datetime.ts
 
   return (
-    <div className={`fixed inset-y-0 right-0 w-1/2 ${colors.bg.secondary} border-l ${colors.border.default} flex flex-col ${shadows.xl} z-sidebar`}>
+    <div
+      className={
+        inline
+          ? `flex-1 min-h-0 min-w-0 ${colors.bg.secondary} flex flex-col`
+          : `fixed inset-y-0 right-0 w-1/2 ${colors.bg.secondary} border-l ${colors.border.default} flex flex-col ${shadows.xl} z-sidebar`
+      }
+    >
       {/* Header */}
       <div className="flex items-start justify-between p-6 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur-sm flex-shrink-0">
         <div className="flex-1 min-w-0 pr-4">

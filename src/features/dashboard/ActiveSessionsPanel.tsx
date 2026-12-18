@@ -7,6 +7,7 @@ import { getSessionStatusIcon, getSessionStatusColor } from '../../utils/status'
 import { getTimeAgo } from '../../utils/datetime';
 import { logger } from '../../services/utils/LogService';
 import { colors } from '../../design/tokens';
+import { useNodeDetail } from '../fullviewer/NodeDetailContext';
 
 interface ActiveSessionsPanelProps {
   currentSessionId?: string;
@@ -43,6 +44,9 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
   const [filterProject, setFilterProject] = useState<string>('all');
   const [visibleCount, setVisibleCount] = useState(50);
   const listEndRef = useRef<HTMLDivElement | null>(null);
+  // P-066: dashboard session rows feed the SAME detail sidebar as the graph
+  // and hierarchy list — one selection context for every surface.
+  const { toggleDetail } = useNodeDetail();
 
   // Sessions already referenced by a saved playground View (canonical UUID or display id)
   const assignedSessionIds = useRef<Set<string>>(new Set());
@@ -434,6 +438,14 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                   assignedSessionIds.current.has(sessionId.toLowerCase()) ||
                   assignedSessionIds.current.has(session.display_id?.toLowerCase());
                 const activityTier = getActivityTier(session);
+                const showDetail = () =>
+                  toggleDetail({
+                    kind: 'session',
+                    id: `session:${sessionId}`,
+                    source: 'dashboard',
+                    title: session.display_id || session.name || sessionId,
+                    data: { session },
+                  });
 
                 return (
                   <div
@@ -444,6 +456,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                     onClick={() => {
                       logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
                       setClickedId(sessionId);
+                      showDetail();
                       onSessionClick?.(sessionId, session.project_id);
                     }}
                     onKeyDown={(e) => {
@@ -451,6 +464,7 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                         e.preventDefault();
                         logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
                         setClickedId(sessionId);
+                        showDetail();
                         onSessionClick?.(sessionId, session.project_id);
                       }
                     }}
