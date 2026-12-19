@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader, AlertCircle, Flag, Radio, Ticket, MessageSquare, ChevronRight } from 'lucide-react';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
 import { formatDateTime } from '../../../utils/datetime';
@@ -9,6 +9,10 @@ import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 // switch (timeline <-> graph <-> prompts); hydrate instantly from here
 // instead of re-running the IPC + flashing the spinner each time.
 const promptDataCache = createLoadCache<any>(60_000);
+
+/** Quote-safe value for a querySelector attribute literal — jsdom has no
+ *  CSS.escape (P-068: referencing it crashed the jump callback silently). */
+const attrValue = (v: string) => v.replace(/["\\]/g, '\\$&');
 
 /**
  * Prompts & State view (audit items #1 + #2, T-UI-01).
@@ -25,6 +29,9 @@ const promptDataCache = createLoadCache<any>(60_000);
 
 interface SessionPromptsViewProps {
   sessionId: string;
+  /** P-068: stat-dot jump from the session meta sidebar — show the Prompts
+   *  tab and scroll to the resolved row (order-independent via promptId). */
+  jumpTo?: { type: string; index: number; promptId?: string; nonce: number } | null;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -90,7 +97,7 @@ const SectionHeader: React.FC<{ icon: React.ReactNode; title: string; count?: nu
   </div>
 );
 
-export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionId }) => {
+export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionId, jumpTo }) => {
   const [data, setData] = useState<{ prompts: any[]; cycles: any[]; tickets: any[]; state: any | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -101,6 +108,29 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
   // which of the CPT lists is focused. One shared asc/desc sort toggle.
   const [activeTab, setActiveTab] = useState<'cycles' | 'prompts' | 'tickets'>('cycles');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  // P-068: the scroll container for stat-dot jumps (root overflow div)
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // P-068: stat-dot jump — show the Prompts tab and scroll to the exact row
+  // the host resolved (data-prompt-id is order-independent, so asc/desc
+  // sorts can't misland it). Re-runs when data arrives so a jump issued
+  // while the lists were still loading still scrolls once they render.
+  useEffect(() => {
+    if (!jumpTo || jumpTo.type !== 'prompts') return;
+    setActiveTab('prompts');
+    const raf = requestAnimationFrame(() => {
+      const root = scrollRef.current;
+      if (!root) return;
+      const sel = jumpTo.promptId
+        ? `[data-prompt-id="${attrValue(jumpTo.promptId)}"]`
+        : `[data-prompt-ord="${jumpTo.index}"]`;
+      (root.querySelector(sel) as HTMLElement | null)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [jumpTo, data]);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,7 +310,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
   });
 
   return (
-    <div className="h-full overflow-y-auto p-6 text-sm">
+    <div ref={scrollRef} className="h-full overflow-y-auto p-6 text-sm">
       {/* ── 1. STATE (session_state blob) — FIXED, never a tab ────────── */}
       <section>
         <button
@@ -488,11 +518,16 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
             count={prompts.length}
           />
           <div className="space-y-2">
-            {sortedPrompts.map((p: any) => {
+            {sortedPrompts.map((p: any, i) => {
               const key = String(p.prompt_id);
               const rawText = String(p.raw_text || '');
               return (
-                <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
+                <div
+                  key={key}
+                  data-prompt-id={key}
+                  data-prompt-ord={i}
+                  className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden"
+                >
                   <button
                     onClick={() =>
                       toggleDetail({

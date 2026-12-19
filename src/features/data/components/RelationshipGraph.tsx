@@ -43,6 +43,8 @@ import {
 import type { EngineId, AutoEngineResult } from './layout/engines';
 import { usePersistedState } from '../../../hooks/usePersistedState';
 import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
+// P-069: Locate target resolution — last-7-prompt window + current-location chain
+import { resolveLocateTargets } from '../utils/locateTargets';
 // P-061: layout math + buildCheckpointBlocks extracted to layout/lensBlocks.ts
 // — this module must export ONLY the component, or Vite Fast Refresh
 // invalidates it (full reload) on every edit.
@@ -129,6 +131,10 @@ interface RelationshipGraphProps {
    *  their content is published here for the host to render in the top
    *  FullViewer Toolbar — the canvas gets the full lens height. */
   onExternalControls?: (node: React.ReactNode) => void;
+  /** P-068: stat-dot jump from the session meta sidebar — the host resolved
+   *  the same k-th item the timeline ordinals address and hands us its graph
+   *  node id; the canvas centers + glows that node. */
+  statJump?: { nodeId?: string; nonce: number } | null;
 }
 
 interface GraphStats {
@@ -272,6 +278,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   dataErrors,
   viewerSessionId,
   onExternalControls,
+  statJump,
 }) => {
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [showProjects, setShowProjects] = usePersistedState('knez.graph.showProjects', true);
@@ -315,6 +322,24 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // P-066: node detail moved to the App-level NodeDetailContext — the graph
   // no longer owns a floating card or a TimelineEvent overlay.
   const { detail: nodeDetail, openDetail } = useNodeDetail();
+  // P-067: opening a document on the canvas ALSO loads it into the global
+  // detail sidebar — doc rows stopPropagation (so onNodeClick never fires
+  // for them) and previously only spawned the in-canvas viewer node.
+  // Identity is stable (openDetail is), so the node-data closures built
+  // below stay valid across renders.
+  const openDocument = useCallback(
+    (doc: Document, docSessionId: string, docProjectId: string) => {
+      setDocViewer({ doc, sessionId: docSessionId, projectId: docProjectId });
+      openDetail({
+        kind: 'document',
+        id: `document:${doc.document_id}`,
+        source: 'graph',
+        title: doc.title,
+        document: doc,
+      });
+    },
+    [openDetail],
+  );
   // P-050: nodes glowing as the "current location" after Locate is pressed
   const [locateIds, setLocateIds] = useState<string[]>([]);
   // P-054.2: ONE cancellable blink timer — stacking setTimeouts per press
@@ -385,7 +410,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
               onOpenDocument: (docId: string) => {
                 const doc = sessionDocs.find(d => d.document_id === docId);
                 if (doc) {
-                  setDocViewer({ doc, sessionId: sid, projectId: s.project_id || '' });
+                  openDocument(doc, sid, s.project_id || '');
                   navRef.current.onNavigateToDocument?.(docId);
                 }
               },
@@ -557,11 +582,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             onOpenDocument: (docId: string) => {
               const doc = projectDocs.find(d => d.document_id === docId);
               if (doc) {
-                setDocViewer({
-                  doc,
-                  sessionId: doc.session_id || '',
-                  projectId,
-                });
+                openDocument(doc, doc.session_id || '', projectId);
                 navRef.current.onNavigateToDocument?.(docId);
               }
             },
@@ -671,7 +692,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                   onOpenDocument: (docId: string) => {
                     const doc = sessionDocs.find(d => d.document_id === docId);
                     if (doc) {
-                      setDocViewer({ doc, sessionId, projectId });
+                      openDocument(doc, sessionId, projectId);
                       navRef.current.onNavigateToDocument?.(docId);
                     }
                   },
@@ -799,7 +820,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             onOpenDocument: (docId: string) => {
               const doc = hProjectDocs.find(d => d.document_id === docId);
               if (doc) {
-                setDocViewer({ doc, sessionId: doc.session_id || '', projectId });
+                openDocument(doc, doc.session_id || '', projectId);
                 navRef.current.onNavigateToDocument?.(docId);
               }
             },
@@ -874,7 +895,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
                 onOpenDocument: (docId: string) => {
                   const doc = sessionDocs.find(d => d.document_id === docId);
                   if (doc) {
-                    setDocViewer({ doc, sessionId, projectId });
+                    openDocument(doc, sessionId, projectId);
                     navRef.current.onNavigateToDocument?.(docId);
                   }
                 },
@@ -1477,6 +1498,9 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
   // the LATEST synced nodes / fit target ids, not the render that scheduled it.
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
+  // P-069: edges mirror for Locate's flow-wire walk (same pattern as nodesRef)
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
   const fitIdsRef = useRef(fitNodeIds);
   fitIdsRef.current = fitNodeIds;
 
@@ -1623,63 +1647,58 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     };
   }, []);
 
-  // P-050: floating Locate control — zooms to the CURRENT location (viewer
-  // session / bridge focus / latest checkpoint+event) and lights the target
-  // nodes with a cyan glow for a few seconds.
+  // P-069: floating Locate — FRAMES THE LAST 7 PROMPTS (plus each one's
+  // flow-wire group: prompt → improvised → tickets → checkpoint → dev
+  // events) and PULSES ONLY the newest group as the current location. The
+  // P-053.1 full-canvas fit + blink-every-prompt made the button useless
+  // as a "you are here" affordance — now the recent tail fills the screen
+  // and exactly one chain breathes. Falls back to the old viewer/focus/
+  // latest targeting when no prompts are on canvas.
   const handleLocate = useCallback(() => {
     const instance = rfInstanceRef.current;
     if (!instance) return;
     const all = nodesRef.current;
     if (all.length === 0) return;
-    const focus = fitIdsRef.current;
-    const focusSet = focus && focus.length > 0 ? new Set(focus) : null;
-    // P-053.1: Locate is a FULL VIEW of the whole graph — not a zoom into a
-    // subset. Fitting every node keeps all prompts visible (incl. the last
-    // 7) under hybrid and the other patterns; the low minZoom guarantees it
-    // even on large canvases. The glow BLINKS on EVERY prompt node (raw AND
-    // improvised forms), not just the latest one.
-    const promptNodes = showPrompts
-      ? all.filter(n => n.type === 'prompt' || n.type === 'improvised')
-      : [];
-    let glowIds: string[];
-    if (promptNodes.length > 0) {
-      glowIds = promptNodes.map(n => n.id);
-    } else if (viewerSessionId) {
-      glowIds = all
-        .filter(n => n.id === `session-${viewerSessionId}` || n.data?.latest)
-        .map(n => n.id);
-    } else if (focusSet) {
-      glowIds = all.filter(n => focusSet.has(n.id)).map(n => n.id);
-    } else {
-      glowIds = all.filter(n => !!n.data?.latest).map(n => n.id);
+    const { fitIds, glowIds } = resolveLocateTargets(all, edgesRef.current, {
+      showPrompts,
+      present: presentIds,
+      viewerSessionId,
+      focusIds: fitIdsRef.current,
+    });
+    if (glowIds.length > 0) {
+      setLocateIds(glowIds);
+      // P-054.2: cancel the previous blink window instead of stacking timers
+      if (locateTimerRef.current != null) window.clearTimeout(locateTimerRef.current);
+      locateTimerRef.current = window.setTimeout(
+        () => {
+          locateTimerRef.current = null;
+          setLocateIds(prev => prev.filter(id => !glowIds.includes(id)));
+        },
+        5000,
+      );
     }
-    setLocateIds(glowIds);
-    // P-054.2: cancel the previous blink window instead of stacking timers
-    if (locateTimerRef.current != null) window.clearTimeout(locateTimerRef.current);
-    locateTimerRef.current = window.setTimeout(
-      () => {
-        locateTimerRef.current = null;
-        setLocateIds(prev => prev.filter(id => !glowIds.includes(id)));
-      },
-      5000,
-    );
 
     // P-054.1: DETERMINISTIC viewport. ReactFlow's fitView silently no-ops
     // when the d3 store hasn't initialized (nodesInitialized false / hidden
     // 0×0 canvas), which is why Locate never moved the view. Compute the
     // AABB ourselves and drive setViewport directly — it doesn't depend on
-    // fitView's internal readiness checks.
+    // fitView's internal readiness checks. P-069: the AABB is over the FIT
+    // SET (the last-7-prompt window), not the whole graph; when the resolver
+    // returned nothing (orphan mode stripped everything) fall back to every
+    // node so the button still frames something.
     const box = canvasRef.current;
     if (!box) return;
     const cw = box.clientWidth;
     const ch = box.clientHeight;
     if (cw < 10 || ch < 10) return; // hidden lens — refit effect handles it
+    const fitSet = fitIds.length > 0 ? new Set(fitIds) : null;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const n of all) {
       if (n.hidden) continue;
+      if (fitSet && !fitSet.has(n.id)) continue;
       const { w, h } = nodeSize(n);
       if (n.position.x < minX) minX = n.position.x;
       if (n.position.y < minY) minY = n.position.y;
@@ -1708,7 +1727,52 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
         if (inst) inst.setViewport(viewport, { duration: 500 });
       });
     });
-  }, [viewerSessionId, showPrompts]);
+  }, [viewerSessionId, showPrompts, presentIds]);
+
+  // P-068: sidebar stat-dot jump — the host resolved the same k-th item the
+  // timeline ordinals address and hands us its node id. Center the canvas on
+  // that node and light it with the locate glow (same treatment as Locate).
+  useEffect(() => {
+    const jumpNodeId = statJump?.nodeId;
+    if (!jumpNodeId) return;
+    const target = nodesRef.current.find(n => n.id === jumpNodeId);
+    if (!target) return;
+    const box = canvasRef.current;
+    if (!box) return;
+    const cw = box.clientWidth;
+    const ch = box.clientHeight;
+    if (cw < 10 || ch < 10) return; // hidden lens — refit effect handles it
+    const { w, h } = nodeSize(target);
+    const PADDING = 0.35;
+    const zoom = Math.max(
+      0.15,
+      Math.min(
+        1.5,
+        Math.min((cw * (1 - 2 * PADDING)) / Math.max(w, 1), (ch * (1 - 2 * PADDING)) / Math.max(h, 1)),
+      ),
+    );
+    // Double-rAF like Locate: the node sync / transform may still be
+    // flushing on this tick — apply the viewport after the paint settles.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        rfInstanceRef.current?.setViewport(
+          {
+            x: cw / 2 - (target.position.x + w / 2) * zoom,
+            y: ch / 2 - (target.position.y + h / 2) * zoom,
+            zoom,
+          },
+          { duration: 450 },
+        );
+      });
+    });
+    setLocateIds([target.id]);
+    if (locateTimerRef.current != null) window.clearTimeout(locateTimerRef.current);
+    locateTimerRef.current = window.setTimeout(() => {
+      locateTimerRef.current = null;
+      setLocateIds(prev => prev.filter(id => id !== target.id));
+    }, 5000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nonce-driven jump
+  }, [statJump]);
 
   // P-034: the controls content is shared — rendered inside the internal
   // controls bar by default hosts, or published to the top FullViewer
@@ -2236,8 +2300,25 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             data: d,
           });
           return;
+        case 'docviewer': {
+          // P-067: the canvas document viewer is a real selection too —
+          // clicking it loads the shown document in the global sidebar
+          // (inner buttons stopPropagation, so only the chrome area lands
+          // here). Without this case the click fell into the no-op default
+          // and NO detail loaded for a document node.
+          const doc = d.document;
+          if (!doc) return;
+          openDetail({
+            ...base,
+            id: `document:${doc.document_id}`,
+            kind: 'document',
+            title: doc.title || node.id,
+            document: doc,
+          });
+          return;
+        }
         default:
-          // boundary / docviewer nodes are containers or their own UI
+          // boundary nodes are containers
           return;
       }
     },
@@ -2430,12 +2511,13 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           />
         </ReactFlow>
 
-        {/* P-052.2: floating Locate — BOTTOM centre; frames the prompts +
-            their connected nodes (glow on the prompt hubs) */}
+        {/* P-069: floating Locate — BOTTOM centre; frames the LAST 7 PROMPTS
+            + their connected nodes and pulses the newest prompt's flow chain
+            (prompt → improvised → tickets → checkpoint → dev events) */}
         <button
           onClick={handleLocate}
           className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-cyan-700/60 bg-zinc-900/95 shadow-xl font-mono text-[10px] text-cyan-300 hover:bg-zinc-800 hover:text-cyan-200 transition-colors"
-          title="Zoom to the prompts and everything connected to them (what happened after each prompt)"
+          title="Frame the last 7 prompts with everything connected to them — pulses the latest prompt's chain (prompt → versions → tickets → checkpoint → dev events)"
         >
           <LocateFixed className="w-3.5 h-3.5" />
           Locate

@@ -9,6 +9,8 @@ import { SessionPromptsView } from './SessionPromptsView';
 import { Loader, AlertCircle } from 'lucide-react';
 import { useToast } from '../../../components/ui/Toast';
 import { useFullViewer } from '../../fullviewer/FullViewerContext';
+import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
+import { resolveStatTarget } from '../utils/statJump';
 import { formatDateOnly, formatDateTime } from '../../../utils/datetime';
 import { logger } from '../../../services/utils/LogService';
 import { createLoadCache } from '../utils/loadCache';
@@ -64,16 +66,48 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   // P-052.3.2: stat-dot navigation — jump the timeline to the k-th item of a stat
   const [statScroll, setStatScroll] = useState<{ type: string; index: number; nonce: number } | null>(null);
-  const handleStatDotClick = useCallback((type: string, index: number) => {
-    // Ensure the target rows exist: timeline view + that stat's filter on.
-    const filterKey =
-      type === 'memories' ? 'checkpoints'
-      : type === 'events' ? 'events'
-      : type;
-    setFilters(prev => ({ ...prev, [filterKey]: true }));
-    setActiveView('timeline');
-    setStatScroll({ type, index, nonce: Date.now() });
-  }, []);
+  // P-068: the same dots beyond the timeline — the graph centers + glows the
+  // resolved node; the prompts view switches tab and scrolls to its row.
+  const [statJump, setStatJump] = useState<{ nodeId?: string; nonce: number } | null>(null);
+  const [promptJump, setPromptJump] = useState<
+    { type: string; index: number; promptId?: string; nonce: number } | null
+  >(null);
+  // P-068: view-aware stat-dot navigation. The timeline keeps its DOM-
+  // ordinal scroll (data-ord-*); every OTHER view resolves the SAME k-th
+  // item (newest-first chart rules), opens it in the GLOBAL detail sidebar
+  // and jumps locally where that view can represent it — so the dots work
+  // in graph and prompts/state too instead of force-switching to timeline.
+  const { openDetail } = useNodeDetail();
+  const resolveTarget = useCallback(
+    (type: string, index: number) =>
+      sessionData
+        ? resolveStatTarget(sessionData.timeline, sessionData.documents, type, index, activeView)
+        : null,
+    [sessionData, activeView],
+  );
+  const handleStatDotClick = useCallback(
+    (type: string, index: number) => {
+      // Ensure the target rows exist: timeline view + that stat's filter on.
+      const filterKey =
+        type === 'memories' ? 'checkpoints'
+        : type === 'events' ? 'events'
+        : type;
+      setFilters(prev => ({ ...prev, [filterKey]: true }));
+      const nonce = Date.now();
+      if (activeView === 'timeline') {
+        setStatScroll({ type, index, nonce });
+        return;
+      }
+      const target = resolveTarget(type, index);
+      if (target) openDetail(target.detail);
+      if (activeView === 'graph') {
+        setStatJump({ nodeId: target?.nodeId, nonce });
+      } else {
+        setPromptJump({ type, index, promptId: target?.promptId, nonce });
+      }
+    },
+    [activeView, resolveTarget, openDetail],
+  );
   // P-031.2.3: prompt-based states (total prompts, cycle x/5, phase) for the
   // collapsed rail — loaded from sessions.session_state via prompt tracker.
   const [promptSummary, setPromptSummary] = useState<{ total: number; cycle: number; phase?: string } | null>(null);
@@ -674,6 +708,15 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         onToggleCollapse={() => setSidebarCollapsed(prev => !prev)}
         promptSummary={promptSummary}
         onStatDotClick={handleStatDotClick}
+        /* P-068: the session switcher was never wired here (the dropdown
+           needs a navigation sink) — publish it whenever the host can
+           navigate, so the sidebar feature works in every sub-view. */
+        allProjectSessions={onNavigateToSession ? allProjectSessions : undefined}
+        onSwitchSession={
+          onNavigateToSession && sessionData
+            ? id => onNavigateToSession(id, sessionData.session.project_id || '')
+            : undefined
+        }
       />
 
       {/* Main Content Area */}
@@ -737,6 +780,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   variant="embedded"
                   hideHeader
                   viewerSessionId={sessionId}
+                  statJump={statJump}
                   checkpoints={sessionData.checkpoints}
                   graphEvents={graphEvents}
                   graphPrompts={graphPrompts}
@@ -778,7 +822,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
               )}
 
               {activeView === 'prompts' && (
-                <SessionPromptsView sessionId={sessionId} />
+                <SessionPromptsView sessionId={sessionId} jumpTo={promptJump} />
               )}
             </>
           )}

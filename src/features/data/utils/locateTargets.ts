@@ -1,0 +1,128 @@
+import type { Node, Edge } from 'reactflow';
+
+/**
+ * P-069: Locate target resolution — WHAT the Locate button frames and WHAT
+ * it pulses.
+ *
+ * Old behavior (P-053.1): fit the ENTIRE canvas and blink EVERY prompt node
+ * — useless as a "you are here" affordance (the whole graph at once, every
+ * prompt breathing, no signal).
+ *
+ * New contract:
+ *  - FIT   → the last LOCATE_PROMPT_WINDOW prompts (newest first) PLUS each
+ *            one's flow-wire group, so the recent tail of the session fills
+ *            the screen ("zoom till 7 prompts are visible");
+ *  - GLOW  → ONLY the newest prompt's group — the current location:
+ *            last prompt → its improvised version(s) → its tickets → the
+ *            checkpoint it anchors to → that checkpoint's dev events.
+ *
+ * The walk follows the P-060 flow wire (prompt → io → tickets → checkpoint
+ * → event) via the graph's own edges, and the stage rules below make sure it
+ * can NEVER leak across the cp→cp chain or session anchors — a checkpoint
+ * only yields event children, never the next checkpoint.
+ */
+
+/** How many of the most recent prompts the Locate view frames. */
+export const LOCATE_PROMPT_WINDOW = 7;
+
+/** Allowed flow-wire hops per stage (mirrors pushPrompt/evEdges in lensBlocks). */
+const FLOW_NEXT: Record<string, ReadonlySet<string>> = {
+  prompt: new Set(['improvised', 'ticket', 'checkpoint']),
+  improvised: new Set(['ticket', 'checkpoint']),
+  ticket: new Set(['checkpoint']),
+  checkpoint: new Set(['event']),
+};
+
+export interface LocateTargets {
+  /** Node ids the viewport frames (AABB fit). */
+  fitIds: string[];
+  /** Node ids that pulse as the "current location" (5s breathe glow). */
+  glowIds: string[];
+}
+
+export interface LocateOptions {
+  /** Prompt nodes exist AND the Show→Prompts switch is on. */
+  showPrompts: boolean;
+  /** presentIds — only on-canvas cards may be framed/glowed (toggle rules). */
+  present?: ReadonlySet<string>;
+  /** Viewer session — fallback "you are here" when no prompts are on canvas. */
+  viewerSessionId?: string;
+  /** Bridge/focus selection — second fallback (fitNodeIds prop). */
+  focusIds?: string[] | null;
+}
+
+/** Timestamp of a card (invalid → 0, so undated cards sort oldest). */
+const ts = (v: unknown): number => {
+  const t = v ? new Date(String(v)).getTime() : NaN;
+  return Number.isFinite(t) ? t : 0;
+};
+
+export const resolveLocateTargets = (
+  nodes: Node[],
+  edges: Edge[],
+  opts: LocateOptions,
+): LocateTargets => {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const out = new Map<string, string[]>();
+  for (const e of edges) {
+    if (!e.source || !e.target) continue;
+    const list = out.get(e.source);
+    if (list) list.push(e.target);
+    else out.set(e.source, [e.target]);
+  }
+  const visible = (id: string) => !opts.present || opts.present.has(id);
+
+  /** BFS down the flow wire from `rootId`, stopping at stage boundaries. */
+  const groupOf = (rootId: string): string[] => {
+    const seen = new Set<string>([rootId]);
+    const queue = [rootId];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      const node = byId.get(cur);
+      if (!node) continue;
+      const nextTypes = FLOW_NEXT[node.type ?? ''];
+      if (!nextTypes) continue;
+      for (const t of out.get(cur) || []) {
+        const tn = byId.get(t);
+        if (!tn || seen.has(t) || !nextTypes.has(tn.type ?? '')) continue;
+        seen.add(t);
+        queue.push(t);
+      }
+    }
+    return [...seen];
+  };
+
+  // ── 1) PROMPT MODE: frame the last-N window, pulse the newest group ──────
+  if (opts.showPrompts) {
+    const prompts = nodes
+      .filter(n => n.type === 'prompt')
+      // NEWEST FIRST — Array.prototype.sort is stable, so equal timestamps
+      // keep canvas order (same tie rule as markLatestNodes).
+      .sort((a, b) => ts(b.data?.timestamp) - ts(a.data?.timestamp));
+    if (prompts.length > 0) {
+      const recent = prompts.slice(0, LOCATE_PROMPT_WINDOW);
+      const fit = new Set<string>();
+      for (const p of recent) {
+        for (const id of groupOf(p.id)) if (visible(id)) fit.add(id);
+      }
+      const glow = groupOf(recent[0].id).filter(visible);
+      return { fitIds: [...fit], glowIds: glow };
+    }
+  }
+
+  // ── 2) FALLBACKS (no prompts on canvas): full view + location chain ──────
+  // Frames everything on canvas (P-053.1 full-view semantics preserved for
+  // prompt-less graphs); glow = viewer session + latest, else focus, else
+  // the newest checkpoint/event/prompt (markLatestNodes flags).
+  const fitIds = nodes.filter(n => visible(n.id)).map(n => n.id);
+  let glowIds: string[];
+  if (opts.viewerSessionId) {
+    const sid = `session-${opts.viewerSessionId}`;
+    glowIds = nodes.filter(n => visible(n.id) && (n.id === sid || n.data?.latest)).map(n => n.id);
+  } else if (opts.focusIds && opts.focusIds.length > 0) {
+    glowIds = opts.focusIds.filter(visible);
+  } else {
+    glowIds = nodes.filter(n => visible(n.id) && !!n.data?.latest).map(n => n.id);
+  }
+  return { fitIds, glowIds };
+};
