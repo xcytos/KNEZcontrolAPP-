@@ -11,6 +11,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { useFullViewer } from '../../fullviewer/FullViewerContext';
 import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 import { resolveStatTarget } from '../utils/statJump';
+import type { ResolvedStatTarget } from '../utils/statJump';
 import { formatDateOnly, formatDateTime } from '../../../utils/datetime';
 import { logger } from '../../../services/utils/LogService';
 import { createLoadCache } from '../utils/loadCache';
@@ -39,14 +40,20 @@ interface SessionEvolutionFullViewExtraProps {
 
 export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEvolutionFullViewExtraProps> = ({
   sessionId,
-  initialView = 'timeline',
   onClose,
   embedded = false,
   onNavigateToSession,
   refreshSignal = 0,
   toolbarScope = 'evolution',
 }) => {
-  const [activeView, setActiveView] = useState<'timeline' | 'graph' | 'prompts'>(initialView);
+  // P-070: the sub-view lives in FullViewerContext — shared by every
+  // mounted evolution host (evolution lens / CombinedView / hierarchy
+  // embed) and hash-serialized, so Back/Forward restores it. The legacy
+  // `initialView` prop is accepted for API compat but ignored (every
+  // caller passed the default 'timeline').
+  const { setToolbarExtras, activeLens, evolutionView, setEvolutionView } = useFullViewer();
+  const activeView = evolutionView;
+  const setActiveView = setEvolutionView;
   const [filters, setFilters] = useState<EventTypeFilters>({
     checkpoints: true,
     events: true,
@@ -64,19 +71,20 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
   // P-031.2.3: session-view left panel starts COLLAPSED — the w-12 rail shows
   // the 6 stats + prompt states; expand via the chevron.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
-  // P-052.3.2: stat-dot navigation — jump the timeline to the k-th item of a stat
-  const [statScroll, setStatScroll] = useState<{ type: string; index: number; nonce: number } | null>(null);
-  // P-068: the same dots beyond the timeline — the graph centers + glows the
-  // resolved node; the prompts view switches tab and scrolls to its row.
-  const [statJump, setStatJump] = useState<{ nodeId?: string; nonce: number } | null>(null);
-  const [promptJump, setPromptJump] = useState<
-    { type: string; index: number; promptId?: string; nonce: number } | null
-  >(null);
+  // P-070: ONE stat-dot jump state — a click resolves the target ONCE and
+  // each sub-view derives its own STABLE shape below (was three parallel
+  // states: statScroll / statJump / promptJump).
+  const [statJump, setStatJump] = useState<{
+    type: string;
+    index: number;
+    nonce: number;
+    resolved: ResolvedStatTarget | null;
+  } | null>(null);
   // P-068: view-aware stat-dot navigation. The timeline keeps its DOM-
-  // ordinal scroll (data-ord-*); every OTHER view resolves the SAME k-th
-  // item (newest-first chart rules), opens it in the GLOBAL detail sidebar
-  // and jumps locally where that view can represent it — so the dots work
-  // in graph and prompts/state too instead of force-switching to timeline.
+  // ordinal scroll (data-ord-*); every OTHER view opens the resolved k-th
+  // item in the GLOBAL detail sidebar and jumps locally where that view
+  // can represent it — so the dots work in graph and prompts/state too
+  // instead of force-switching to timeline.
   const { openDetail } = useNodeDetail();
   const resolveTarget = useCallback(
     (type: string, index: number) =>
@@ -94,19 +102,32 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
         : type;
       setFilters(prev => ({ ...prev, [filterKey]: true }));
       const nonce = Date.now();
-      if (activeView === 'timeline') {
-        setStatScroll({ type, index, nonce });
-        return;
-      }
-      const target = resolveTarget(type, index);
-      if (target) openDetail(target.detail);
-      if (activeView === 'graph') {
-        setStatJump({ nodeId: target?.nodeId, nonce });
-      } else {
-        setPromptJump({ type, index, promptId: target?.promptId, nonce });
-      }
+      const resolved = activeView !== 'timeline' ? resolveTarget(type, index) : null;
+      if (resolved) openDetail(resolved.detail);
+      setStatJump({ type, index, nonce, resolved });
     },
     [activeView, resolveTarget, openDetail],
+  );
+  // Stable per-jump derivations — identity changes ONLY when statJump
+  // changes, so the graph/prompts child effects don't re-fire on every
+  // host render (they key on the prop object itself).
+  const timelineJump = useMemo(
+    () => statJump && { type: statJump.type, index: statJump.index, nonce: statJump.nonce },
+    [statJump],
+  );
+  const graphJump = useMemo(
+    () => statJump && { nodeId: statJump.resolved?.nodeId, nonce: statJump.nonce },
+    [statJump],
+  );
+  const promptJump = useMemo(
+    () =>
+      statJump && {
+        type: statJump.type,
+        index: statJump.index,
+        promptId: statJump.resolved?.promptId,
+        nonce: statJump.nonce,
+      },
+    [statJump],
   );
   // P-031.2.3: prompt-based states (total prompts, cycle x/5, phase) for the
   // collapsed rail — loaded from sessions.session_state via prompt tracker.
@@ -653,7 +674,8 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
   // publishes into FullViewerContext.toolbarExtras while THIS instance's
   // lens is active; ownership-aware updates prevent the graph lens from
   // clobbering it (and vice versa). Modal hosts keep the inline header.
-  const { setToolbarExtras, activeLens } = useFullViewer();
+  // (setToolbarExtras / activeLens come from the P-070 useFullViewer call
+  // at the top of the component.)
 
   const headerNode = useMemo(
     () => (
@@ -771,7 +793,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   timeline={filteredTimeline}
                   sessionStart={sessionData.session.created_at}
                   sessionEnd={sessionData.session.updated_at}
-                  scrollTo={statScroll}
+                  scrollTo={timelineJump}
                 />
               )}
 
@@ -780,7 +802,7 @@ export const SessionEvolutionFullView: React.FC<SessionFullViewProps & SessionEv
                   variant="embedded"
                   hideHeader
                   viewerSessionId={sessionId}
-                  statJump={statJump}
+                  statJump={graphJump}
                   checkpoints={sessionData.checkpoints}
                   graphEvents={graphEvents}
                   graphPrompts={graphPrompts}

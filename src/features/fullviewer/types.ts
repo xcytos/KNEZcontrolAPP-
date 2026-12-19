@@ -21,6 +21,10 @@ export interface SessionContext {
 
 export type DashboardSubTab = 'hierarchy' | 'sessions' | 'graph';
 export type ViewLevel = 'projects' | 'sessions' | 'session-detail';
+/** P-070: evolution lens sub-view — shared by every mounted evolution host
+ *  (FullViewer + CombinedView + hierarchy embeds) and serialized into the
+ *  location hash so back/forward restores it. */
+export type EvolutionView = 'timeline' | 'graph' | 'prompts';
 
 export interface NavigationState {
   activeSubTab: DashboardSubTab;
@@ -38,6 +42,8 @@ export interface FullViewerState {
   rightPanel: RightPanelContent;
   sessionContext: SessionContext;
   navigation: NavigationState;
+  /** P-070: which evolution sub-view (timeline/graph/prompts) is active. */
+  evolutionView: EvolutionView;
   /** Pending deep-link into Explorer's SQLite browser (from integrity rows) */
   sqliteNavigateRequest?: SqliteNavigateRequest | null;
 }

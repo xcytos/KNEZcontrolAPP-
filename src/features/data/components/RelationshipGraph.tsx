@@ -44,7 +44,7 @@ import type { EngineId, AutoEngineResult } from './layout/engines';
 import { usePersistedState } from '../../../hooks/usePersistedState';
 import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 // P-069: Locate target resolution — last-7-prompt window + current-location chain
-import { resolveLocateTargets } from '../utils/locateTargets';
+import { resolveLocateTargets, locateChipLabel } from '../utils/locateTargets';
 // P-061: layout math + buildCheckpointBlocks extracted to layout/lensBlocks.ts
 // — this module must export ONLY the component, or Vite Fast Refresh
 // invalidates it (full reload) on every edit.
@@ -1972,6 +1972,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           Audit
         </button>
         <input
+          id="knez-graph-search"
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -2510,6 +2511,14 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
             className="bg-zinc-900 border border-zinc-800"
           />
         </ReactFlow>
+
+        {/* P-070: the "Now:" chip — readable label for the glow (lives as
+            long as locateIds: Locate's 5s window or a stat-dot jump) */}
+        {locateIds.length > 0 && (
+          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-full border border-cyan-700/50 bg-zinc-950/90 shadow-xl font-mono text-[10px] text-cyan-200 whitespace-nowrap pointer-events-none">
+            {locateChipLabel(nodes, locateIds)}
+          </div>
+        )}
 
         {/* P-069: floating Locate — BOTTOM centre; frames the LAST 7 PROMPTS
             + their connected nodes and pulses the newest prompt's flow chain

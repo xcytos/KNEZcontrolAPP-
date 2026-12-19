@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Node, Edge } from 'reactflow';
-import { resolveLocateTargets, LOCATE_PROMPT_WINDOW } from './locateTargets';
+import { resolveLocateTargets, locateChipLabel, LOCATE_PROMPT_WINDOW } from './locateTargets';
 
 // ── P-069 — Locate target resolution ────────────────────────────────────────
 //
@@ -178,5 +178,44 @@ describe('resolveLocateTargets — fallbacks (no prompts on canvas)', () => {
     });
     expect(fitIds).toEqual(['session-s1']);
     expect(glowIds).toEqual(['session-s1']);
+  });
+});
+
+describe('locateChipLabel — readable "Now:" label for the glow', () => {
+  it('names the newest chain: prompt → checkpoint → event count', () => {
+    const { nodes } = buildGraph(10);
+    const withNums = nodes.map(x =>
+      x.type === 'prompt'
+        ? ({ ...x, data: { ...x.data, promptData: { prompt_number: 12 } } } as Node)
+        : x.type === 'checkpoint'
+          ? ({ ...x, data: { ...x.data, index: 7 } } as Node)
+          : x,
+    );
+    const glow = ['prompt-10', 'imp-10', 'tkt-10', 'cp-10', 'ev-10'];
+    // the NEWEST prompt is #12 and its checkpoint is #7 in this fixture
+    expect(locateChipLabel(withNums, glow)).toBe('Now: P012 → CP007 +1 event');
+  });
+
+  it('counts plural events', () => {
+    const nodes = [
+      n('cp-1', 'checkpoint', { index: 3 }),
+      n('ev-1', 'event'),
+      n('ev-2', 'event'),
+    ];
+    expect(locateChipLabel(nodes, ['cp-1', 'ev-1', 'ev-2'])).toBe('Now: CP003 +2 events');
+  });
+
+  it('falls back to the node title for a single non-chain node (stat jump)', () => {
+    const nodes = [n('file-9', 'file', { title: 'spec.md' })];
+    expect(locateChipLabel(nodes, ['file-9'])).toBe('Now: spec.md');
+  });
+
+  it('falls back to a generic label for multi-node non-chain glow', () => {
+    const nodes = [n('session-s1', 'session'), n('file-1', 'file', { title: 'a.md' })];
+    expect(locateChipLabel(nodes, ['session-s1', 'file-1'])).toBe('Now: current location');
+  });
+
+  it('returns an empty string when nothing glows', () => {
+    expect(locateChipLabel([], [])).toBe('');
   });
 });

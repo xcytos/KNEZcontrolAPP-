@@ -1,4 +1,4 @@
-import type { DashboardSubTab, LayoutMode, LensType } from './types';
+import type { DashboardSubTab, EvolutionView, LayoutMode, LensType } from './types';
 
 export const LENS_ORDER: LensType[] = [
   'dashboard',
@@ -24,6 +24,8 @@ export interface HashState {
   sub?: DashboardSubTab;
   sessionId?: string;
   projectId?: string;
+  /** P-070: evolution sub-view (omitted while 'timeline' — the default). */
+  view?: EvolutionView;
 }
 
 const isLens = (v: string | undefined): v is LensType =>
@@ -31,6 +33,9 @@ const isLens = (v: string | undefined): v is LensType =>
 
 const isSubTab = (v: string | undefined): v is DashboardSubTab =>
   v === 'hierarchy' || v === 'sessions' || v === 'graph';
+
+const isView = (v: string | undefined): v is EvolutionView =>
+  v === 'timeline' || v === 'graph' || v === 'prompts';
 
 const isLayoutMode = (v: string | undefined): v is LayoutMode =>
   v === 'compact' || v === 'full' || v === 'split' || v === 'focus';
@@ -46,6 +51,7 @@ export function parseLocationHash(hash = window.location.hash): HashState {
     if (key === 'sub' && isSubTab(decoded)) out.sub = decoded;
     if (key === 'session') out.sessionId = decoded;
     if (key === 'project') out.projectId = decoded;
+    if (key === 'view' && isView(decoded)) out.view = decoded;
   }
   return out;
 }
@@ -56,6 +62,9 @@ export function buildLocationHash(state: HashState): string {
   if (state.sub) parts.push(`sub=${state.sub}`);
   if (state.sessionId) parts.push(`session=${encodeURIComponent(state.sessionId)}`);
   if (state.projectId) parts.push(`project=${encodeURIComponent(state.projectId)}`);
+  // P-070: the default sub-view stays out of the hash (keeps URLs minimal);
+  // parseLocationHash restores 'timeline' when the key is absent.
+  if (state.view && state.view !== 'timeline') parts.push(`view=${state.view}`);
   return parts.length > 0 ? `#${parts.join('&')}` : '#';
 }
 

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import type { LensType, LayoutMode, RightPanelContent, FullViewerState, NavigationState, DashboardSubTab, ViewLevel, SqliteNavigateRequest } from './types';
+import type { LensType, LayoutMode, RightPanelContent, FullViewerState, NavigationState, DashboardSubTab, EvolutionView, ViewLevel, SqliteNavigateRequest } from './types';
+import type { HashState } from './navigation';
 import { useSession } from '../../contexts/SessionContext';
 import { loadPersistedLayout, parseLocationHash } from './navigation';
 import { logger } from '../../services/utils/LogService';
@@ -17,6 +18,11 @@ interface FullViewerContextType extends FullViewerState {
   setSelectedSessionId: (id: string | null) => void;
   setSearchTerm: (term: string) => void;
   setViewMode: (mode: 'timeline' | 'sections') => void;
+  /** P-070: evolution sub-view (timeline/graph/prompts) — shared by every
+   *  mounted evolution host and hash-serialized for Back/Forward restore. */
+  setEvolutionView: (view: EvolutionView) => void;
+  /** P-070: apply a parsed location hash (popstate) in ONE state write. */
+  applyHashState: (hash: HashState) => void;
   requestSqliteNavigate: (req: Omit<SqliteNavigateRequest, 'ts'>) => void;
   clearSqliteNavigateRequest: () => void;
   refreshToken: number;
@@ -44,6 +50,7 @@ const defaultState: FullViewerState = {
   rightPanel: 'none',
   sessionContext: {},
   navigation: defaultNavigation,
+  evolutionView: 'timeline',
 };
 
 const FullViewerContext = createContext<FullViewerContextType | null>(null);
@@ -71,6 +78,9 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
         ...(hashed.sessionId ? { selectedSessionId: hashed.sessionId, viewLevel: 'session-detail' as const } : {}),
         ...(hashed.projectId ? { selectedProjectId: hashed.projectId } : {}),
       },
+      // P-070: sub-view restored from the hash ('timeline' when absent —
+      // the build omits the default, so state→hash→state round-trips).
+      evolutionView: hashed.view ?? 'timeline',
       sessionContext: {
         sessionId: hashed.sessionId || session.currentSessionId || undefined,
         sessionName: session.currentSessionName || undefined,
@@ -170,6 +180,50 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
     setState(prev => ({ ...prev, navigation: { ...prev.navigation, viewMode: mode } }));
   }, []);
 
+  const setEvolutionView = useCallback((view: EvolutionView) => {
+    setState(prev => ({ ...prev, evolutionView: view }));
+  }, []);
+
+  // P-070: popstate restore — apply EVERY hash key in one state write so
+  // Back/Forward lands on a consistent snapshot (no torn intermediate
+  // renders). Absent keys follow the same defaults the hash build uses, so
+  // restoring rebuilds the SAME hash (the 'none' plan — no echo loop).
+  // Names aren't in the hash: keep them only while the id is unchanged.
+  const applyHashState = useCallback((h: HashState) => {
+    setState(prev => ({
+      ...prev,
+      activeLens: h.lens ?? prev.activeLens,
+      evolutionView: h.view ?? 'timeline',
+      navigation: {
+        ...prev.navigation,
+        activeSubTab: h.sub ?? prev.navigation.activeSubTab,
+        selectedSessionId: h.sessionId ?? null,
+        selectedProjectId: h.projectId ?? null,
+        viewLevel: h.sessionId
+          ? 'session-detail'
+          : h.projectId
+            ? 'sessions'
+            : 'projects',
+      },
+      sessionContext: {
+        ...prev.sessionContext,
+        sessionId: h.sessionId,
+        sessionName:
+          h.sessionId && h.sessionId === prev.sessionContext.sessionId
+            ? prev.sessionContext.sessionName
+            : undefined,
+        projectId: h.projectId,
+        projectName:
+          h.projectId && h.projectId === prev.sessionContext.projectId
+            ? prev.sessionContext.projectName
+            : undefined,
+      },
+    }));
+    // Keep SessionProvider aligned (same name-less call setSelected* uses).
+    if (h.sessionId) session.setSession(h.sessionId, undefined, h.projectId, undefined);
+    else if (h.projectId) session.setProject(h.projectId, undefined);
+  }, [session.setSession, session.setProject]);
+
   const requestSqliteNavigate = useCallback((req: Omit<SqliteNavigateRequest, 'ts'>) => {
     setState(prev => ({
       ...prev,
@@ -205,6 +259,8 @@ export const FullViewerProvider: React.FC<{ children: ReactNode; initialState?: 
       setSelectedSessionId,
       setSearchTerm,
       setViewMode,
+      setEvolutionView,
+      applyHashState,
       requestSqliteNavigate,
       clearSqliteNavigateRequest,
       refreshToken,

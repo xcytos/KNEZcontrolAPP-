@@ -4,6 +4,9 @@
 
 export interface SessionFullViewProps {
   sessionId: string;
+  /** @deprecated P-070: the sub-view is shared (FullViewerContext
+   *  .evolutionView) and hash-serialized — this prop is accepted for API
+   *  compat but ignored. */
   initialView?: 'timeline' | 'graph' | 'prompts';
   onClose: () => void;
   embedded?: boolean;

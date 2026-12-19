@@ -126,3 +126,37 @@ export const resolveLocateTargets = (
   }
   return { fitIds, glowIds };
 };
+
+/**
+ * P-070: the readable "Now:" label for the glow — turns the pulsing id set
+ * into `Now: P012 → CP007 +3 events` so the current location is text, not
+ * just a halo. Shown while the 5s glow lives (graph's Locate chip).
+ */
+export const locateChipLabel = (nodes: Node[], ids: readonly string[]): string => {
+  if (ids.length === 0) return '';
+  const set = new Set(ids);
+  const byType = (type: string) => nodes.find(n => set.has(n.id) && n.type === type);
+  const pr = byType('prompt');
+  const cp = byType('checkpoint');
+  const count = (type: string) => nodes.filter(n => set.has(n.id) && n.type === type).length;
+
+  const chain: string[] = [];
+  if (pr) {
+    const pd = pr.data?.promptData as { prompt_number?: unknown } | undefined;
+    const num = pd?.prompt_number;
+    chain.push(num != null ? `P${String(num).padStart(3, '0')}` : 'prompt');
+  }
+  if (cp) {
+    const idx = cp.data?.index;
+    chain.push(idx != null ? `CP${String(idx).padStart(3, '0')}` : 'checkpoint');
+  }
+  let label = chain.join(' → ');
+  const events = count('event');
+  if (events > 0) label += ` +${events} event${events === 1 ? '' : 's'}`;
+  if (label) return `Now: ${label}`;
+
+  // Fallback glow (session / latest / a single jumped node): name it.
+  const first = nodes.find(n => set.has(n.id));
+  const title = first?.data?.title;
+  return `Now: ${ids.length === 1 ? String(title || first?.type || 'location') : 'current location'}`;
+};

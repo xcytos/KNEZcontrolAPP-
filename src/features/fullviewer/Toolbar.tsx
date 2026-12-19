@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Maximize2, Minimize2, Columns, Layout, PanelRightClose, PanelRightOpen, RefreshCw, Bot } from 'lucide-react';
 import type { LensType, LayoutMode, RightPanelContent } from './types';
 import { LENS_REGISTRY } from './types';
+import { Breadcrumb } from './Breadcrumb';
+import type { Crumb } from './crumbs';
 
 const LAYOUT_ICONS: Record<LayoutMode, React.ReactNode> = {
   full: <Layout className="w-4 h-4" />,
@@ -17,7 +19,9 @@ interface ToolbarProps {
   onCycleLayout: () => void;
   onToggleRightPanel: () => void;
   onRefresh: () => void;
-  sessionContextName?: string;
+  /** P-070: "where am I" chain (Project › Session › Lens › … › detail) —
+   *  replaces the old lens-title + session-name pair. */
+  crumbs?: Crumb[];
   /** P-034: lens-specific controls published via FullViewerContext
    *  toolbarExtras (graph lens stats/filters/toggles live here now). */
   extras?: React.ReactNode;
@@ -30,7 +34,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onCycleLayout,
   onToggleRightPanel,
   onRefresh,
-  sessionContextName,
+  crumbs,
   extras,
 }) => {
   const lensDef = LENS_REGISTRY.find(l => l.id === activeLens);
@@ -53,12 +57,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   return (
     <div className="h-10 border-b border-zinc-800 bg-zinc-900/50 flex items-center justify-between px-4">
-      <div className="flex items-center gap-3">
-        <h1 className="text-sm font-semibold text-zinc-100">
-          {lensDef?.label || 'Dashboard'}
-        </h1>
-        {sessionContextName && (
-          <span className="text-xs text-zinc-500">/ {sessionContextName}</span>
+      <div className="flex items-center gap-3 min-w-0">
+        {crumbs && crumbs.length > 0 ? (
+          <Breadcrumb crumbs={crumbs} />
+        ) : (
+          <h1 className="text-sm font-semibold text-zinc-100">
+            {lensDef?.label || 'Dashboard'}
+          </h1>
         )}
         {showAgentsControls && (
           <div className="flex items-center gap-1 pl-1 border-l border-zinc-800">

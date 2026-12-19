@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityBar } from './ActivityBar';
 import { StatusBar } from './StatusBar';
 import { Toolbar } from './Toolbar';
@@ -14,9 +14,16 @@ import { SessionContextPanel } from './panels/SessionContextPanel';
 import { AgentChatPanel } from './panels/AgentChatPanel';
 import { FileDetailPanel } from './panels/FileDetailPanel';
 import { useFullViewer, FullViewerProvider } from './FullViewerContext';
+import { useNodeDetail } from './NodeDetailContext';
 import { LensErrorBoundary } from './LensErrorBoundary';
 import { useFullViewerStats } from './hooks/useFullViewerStats';
-import { LENS_ORDER, buildLocationHash, isEditableTarget, savePersistedLayout } from './navigation';
+import { LENS_ORDER, savePersistedLayout } from './navigation';
+import type { HashState } from './navigation';
+import { useHashHistory } from './useHashHistory';
+import { useKeyboardNav } from './useKeyboardNav';
+import { buildCrumbs } from './crumbs';
+import type { Crumb } from './crumbs';
+import { LENS_REGISTRY } from './types';
 import type { LensType, RightPanelContent } from './types';
 
 const RIGHT_PANEL_CYCLE: RightPanelContent[] = ['none', 'agent', 'metadata', 'filedetail'];
@@ -30,11 +37,15 @@ const FullViewerInner: React.FC<{
     sessionContext, setSessionContext, cycleLayoutMode,
     secondaryLens, setSecondaryLens, refreshAll,
     toolbarExtras,
+    evolutionView, setEvolutionView, applyHashState,
+    setSelectedProjectId,
   } = useFullViewer();
 
   const { sessionMetrics: stats, statusBarMetrics: statusBarStats } = useFullViewerStats(sessionContext.sessionId);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const { navigation } = useFullViewer();
+  // P-070: the detail sidebar is the leaf of the breadcrumb.
+  const { detail } = useNodeDetail();
 
   useEffect(() => {
     if (activeLens === 'combined') {
@@ -42,39 +53,68 @@ const FullViewerInner: React.FC<{
     }
   }, [activeLens, setRightPanel]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) return;
-      if (e.key >= '1' && e.key <= String(LENS_ORDER.length)) {
-        setActiveLens(LENS_ORDER[Number(e.key) - 1]);
-      } else if (e.key === 'r' || e.key === 'R') {
-        refreshAll();
-      } else if (e.key === '?') {
-        setShowShortcuts((v) => !v);
-      } else if (e.key === 'Escape' && showShortcuts) {
-        setShowShortcuts(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setActiveLens, refreshAll, showShortcuts]);
+  // P-070: extracted to useKeyboardNav — one listener owns the whole
+  // app-wide keymap (1-8, R, ?, Esc) plus '/' search focus and g-chords.
+  useKeyboardNav({
+    onLens: setActiveLens,
+    onRefresh: refreshAll,
+    onToggleHelp: () => setShowShortcuts(v => !v),
+    helpOpen: showShortcuts,
+  });
 
+  // P-070: persistence (layout prefs) is NOT history — keep it on its own
+  // effect; URL sync moved to useHashHistory (push → Back works now).
   useEffect(() => {
     savePersistedLayout({
       activeLens,
       activeSubTab: navigation.activeSubTab,
       layoutMode,
     });
-    const hash = buildLocationHash({
-      lens: activeLens,
-      sub: activeLens === 'dashboard' ? navigation.activeSubTab : undefined,
-      sessionId: navigation.selectedSessionId || undefined,
-      projectId: navigation.selectedProjectId || undefined,
-    });
-    if (window.location.hash !== hash) {
-      window.history.replaceState(null, '', hash);
-    }
-  }, [activeLens, layoutMode, navigation.activeSubTab, navigation.selectedSessionId, navigation.selectedProjectId]);
+  }, [activeLens, navigation.activeSubTab, layoutMode]);
+
+  // P-070: the ONE hash projection of app state — memoized on its primitives
+  // so the history effect only runs when a serialized field actually changes.
+  const hashState = useMemo<HashState>(() => ({
+    lens: activeLens,
+    sub: activeLens === 'dashboard' ? navigation.activeSubTab : undefined,
+    sessionId: navigation.selectedSessionId || undefined,
+    projectId: navigation.selectedProjectId || undefined,
+    view: evolutionView,
+  }), [
+    activeLens,
+    navigation.activeSubTab,
+    navigation.selectedSessionId,
+    navigation.selectedProjectId,
+    evolutionView,
+  ]);
+  useHashHistory(hashState, applyHashState);
+
+  // P-070: "where am I" — ancestors are clickable, current scope + detail
+  // are the plain-text tail (see crumbs.ts for the model).
+  const crumbs = useMemo<Crumb[]>(() => buildCrumbs({
+    lensLabel: LENS_REGISTRY.find(l => l.id === activeLens)?.label || 'Dashboard',
+    projectName: sessionContext.projectName,
+    projectId: sessionContext.projectId,
+    sessionName: sessionContext.sessionName,
+    sessionId: sessionContext.sessionId,
+    evolutionView,
+    showEvolutionViews: activeLens === 'evolution' || activeLens === 'combined',
+    detail,
+    onProject: () => {
+      if (sessionContext.projectId) setSelectedProjectId(sessionContext.projectId);
+      setActiveLens('dashboard');
+    },
+    onSession: () => setActiveLens('evolution'),
+    onView: setEvolutionView,
+  }), [
+    activeLens,
+    sessionContext,
+    evolutionView,
+    detail,
+    setSelectedProjectId,
+    setActiveLens,
+    setEvolutionView,
+  ]);
 
   const lensContent: Record<string, React.ReactNode> = {
     dashboard: <LensErrorBoundary lens="dashboard"><DashboardLens /></LensErrorBoundary>,
@@ -167,6 +207,7 @@ const FullViewerInner: React.FC<{
             activeLens={activeLens}
             layoutMode={layoutMode}
             rightPanel={rightPanel}
+            crumbs={crumbs}
             extras={toolbarExtras}
             onCycleLayout={cycleLayoutMode}
             onToggleRightPanel={() => {
@@ -174,7 +215,6 @@ const FullViewerInner: React.FC<{
               setRightPanel(RIGHT_PANEL_CYCLE[(idx + 1) % RIGHT_PANEL_CYCLE.length]);
             }}
             onRefresh={refreshAll}
-            sessionContextName={sessionContext.sessionName}
           />
         )}
 
@@ -222,6 +262,22 @@ const FullViewerInner: React.FC<{
               <li className="flex items-center gap-2 text-xs text-zinc-300 pt-1">
                 <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">R</kbd>
                 <span>Refresh all views</span>
+              </li>
+              <li className="flex items-center gap-2 text-xs text-zinc-300">
+                <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">/</kbd>
+                <span>Focus search</span>
+              </li>
+              <li className="flex items-center gap-2 text-xs text-zinc-300">
+                <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">G</kbd>
+                <span>then D/E/X/G/R/P/C — jump lens</span>
+              </li>
+              <li className="flex items-center gap-2 text-xs text-zinc-300">
+                <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">Alt+←/→</kbd>
+                <span>Back / Forward</span>
+              </li>
+              <li className="flex items-center gap-2 text-xs text-zinc-300">
+                <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">Esc</kbd>
+                <span>Close detail / this panel</span>
               </li>
               <li className="flex items-center gap-2 text-xs text-zinc-300">
                 <kbd className="px-1.5 py-0.5 bg-zinc-800 border border-zinc-700 rounded font-mono text-[10px]">?</kbd>
