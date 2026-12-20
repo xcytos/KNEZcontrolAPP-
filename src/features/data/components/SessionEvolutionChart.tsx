@@ -238,7 +238,8 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
                     {/* Timeline Dot */}
                     <div className="absolute left-0 top-0 flex items-center gap-4">
                       <button
-                        onClick={openDetail}
+                        onDoubleClick={openDetail}
+                        title="Double-click to open the detail"
                         className={`w-16 h-16 rounded-full ${colors.bg} border-4 ${colors.border} flex items-center justify-center shadow-xl transition-all duration-200 hover:scale-110 ${
                           isSelected ? 'ring-4 ring-white ring-offset-2 ring-offset-zinc-950 scale-110' : ''
                         }`}
@@ -249,7 +250,8 @@ export const SessionEvolutionChart: React.FC<SessionEvolutionChartProps> = ({
 
                     {/* Event Card */}
                     <button
-                      onClick={openDetail}
+                      onDoubleClick={openDetail}
+                      title="Double-click to open the detail"
                       className={`w-full text-left bg-zinc-900/80 border rounded-lg p-4 hover:bg-zinc-800/80 transition-all duration-200 ${
                         isSelected
                           ? getSelectedClass(colors)

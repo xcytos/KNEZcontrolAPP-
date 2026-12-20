@@ -82,7 +82,12 @@ export const DocumentList: React.FC<DocumentListProps> = ({
       {documents.map((doc) => (
         <div
           key={doc.document_id}
-          onClick={() => onDocumentClick?.(doc)}
+          onDoubleClick={(e) => {
+            // P-078: the detail opens on DOUBLE click (single = nothing);
+            // inner action buttons keep their own single click.
+            if ((e.target as HTMLElement).closest('button')) return;
+            onDocumentClick?.(doc);
+          }}
           onKeyDown={(e) => {
             if (onDocumentClick && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();

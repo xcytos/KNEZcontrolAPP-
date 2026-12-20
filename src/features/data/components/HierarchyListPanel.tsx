@@ -158,6 +158,11 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
           onMouseLeave={() => emitHover(null)}
           onClick={() => {
             emitLock({ type: 'project', id: pid, label: project.project_name });
+          }}
+          onDoubleClick={(e) => {
+            // P-078: the panel opens on DOUBLE click (single = lock/hover
+            // only); the expand chevron keeps its own single click.
+            if ((e.target as HTMLElement).closest('button')) return;
             toggleDetail({
               kind: 'project',
               id: `project:${pid}`,
@@ -218,6 +223,10 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
               onMouseLeave={() => emitHover(null)}
               onClick={() => {
                 emitLock({ type: 'session', id: sid, label: s.display_id || s.name });
+              }}
+              onDoubleClick={(e) => {
+                // P-078: detail on DOUBLE click; single click keeps the lock.
+                if ((e.target as HTMLElement).closest('button')) return;
                 toggleDetail({
                   kind: 'session',
                   id: `session:${sid}`,
@@ -334,6 +343,10 @@ export const HierarchyListPanel: React.FC<HierarchyListPanelProps> = ({
                   onMouseLeave={() => emitHover(null)}
                   onClick={() => {
                     emitLock({ type: 'session', id: sid, label: s.display_id || s.name });
+                  }}
+                  onDoubleClick={(e) => {
+                    // P-078: detail on DOUBLE click; single click keeps the lock.
+                    if ((e.target as HTMLElement).closest('button')) return;
                     toggleDetail({
                       kind: 'session',
                       id: `session:${sid}`,

@@ -478,15 +478,27 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                         onSessionClick?.(sessionId, session.project_id);
                       }
                     }}
-                    className={`p-1.5 rounded border transition-all cursor-pointer ${getSessionStatusColor(status)} ${
-                      isCurrent || clickedId === sessionId ? 'ring-2 ring-blue-500 bg-blue-950/20' : ''
+                    className={`p-1.5 rounded border transition-all cursor-pointer ${
+                      // P-078/P-079: SELECTED = the WHOLE block is blue.
+                      // The status classes (border-* bg-*-900/10) used to
+                      // compete with — and visually drown — the selection
+                      // blue at 10% opacity, so the selected state REPLACES
+                      // them entirely with a solid blue block. The amber
+                      // "Selected" label is gone.
+                      isCurrent
+                        ? 'border-blue-400/70 bg-blue-600/80 ring-2 ring-blue-300/60 shadow-md'
+                        : `${getSessionStatusColor(status)}${
+                            clickedId === sessionId ? ' ring-2 ring-blue-500 bg-blue-950/20' : ''
+                          }`
                     } ${isMonitored ? 'ring-1 ring-green-500' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <div className="flex items-center gap-1.5 flex-1 min-w-0">
                         {getSessionStatusIcon(status)}
                         <div className="flex-1 min-w-0">
-                          <div className="text-[11px] font-medium text-zinc-100 truncate leading-tight flex items-center gap-1">
+                          {/* P-080: contrast-aware text — white/light-blue on
+                              the selected blue block, original zinc elsewhere */}
+                          <div className={`text-[11px] font-medium truncate leading-tight flex items-center gap-1 ${isCurrent ? 'text-white' : 'text-zinc-100'}`}>
                             <span className="truncate">{session.name || 'Unnamed Session'}</span>
                             {activityTier === 'live' && (
                               <span
@@ -501,17 +513,12 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                               />
                             )}
                           </div>
-                          <div className="text-[9px] text-zinc-500 font-mono leading-tight">
+                          <div className={`text-[9px] font-mono leading-tight ${isCurrent ? 'text-blue-100' : 'text-zinc-500'}`}>
                             {session.display_id}
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-0.5 flex-shrink-0">
-                        {isCurrent && (
-                          <span className="px-1 py-0.5 bg-amber-900/40 text-amber-300 text-[8px] rounded-full">
-                            Selected
-                          </span>
-                        )}
                         {isAssigned && (
                           <span className="px-1 py-0.5 bg-cyan-900/40 text-cyan-300 text-[8px] rounded-full">
                             In View
@@ -544,12 +551,12 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                     </div>
                     <div className="flex items-center justify-between mt-0.5">
                       {session.project_id && (
-                        <div className="flex items-center gap-1 text-[9px] text-zinc-500 truncate">
+                        <div className={`flex items-center gap-1 text-[9px] truncate ${isCurrent ? 'text-blue-100' : 'text-zinc-500'}`}>
                           <GitBranch className="w-2 h-2 flex-shrink-0" />
                           <span className="truncate">{session.project_id}</span>
                         </div>
                       )}
-                      <span className="text-[8px] text-zinc-600 ml-auto">
+                      <span className={`text-[8px] ml-auto ${isCurrent ? 'text-blue-200/90' : 'text-zinc-600'}`}>
                         {getTimeAgo((session as any).updated_at || (session as any).created_at || '')}
                       </span>
                     </div>
