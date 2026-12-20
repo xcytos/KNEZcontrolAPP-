@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader, AlertCircle, Flag, Radio, Ticket, MessageSquare, ChevronRight } from 'lucide-react';
+import { Loader, AlertCircle, Flag, Radio, Ticket, MessageSquare, ChevronRight, ChevronDown } from 'lucide-react';
 import { taqwinDataService } from '../../../services/data/TaqwinDataService';
 import { formatDateTime } from '../../../utils/datetime';
 import { createLoadCache } from '../utils/loadCache';
-import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 
 // P-053.3: prompt-data cache — the Prompts tab REMOUNTS on every view
 // switch (timeline <-> graph <-> prompts); hydrate instantly from here
@@ -101,9 +100,12 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
   const [data, setData] = useState<{ prompts: any[]; cycles: any[]; tickets: any[]; state: any | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // P-066: rows open the GLOBAL detail sidebar (no more inline accordions) —
-  // the selection persists when the user flips to timeline/graph.
-  const { toggleDetail } = useNodeDetail();
+  // P-076: the GLOBAL detail panel is removed from this view — rows expand
+  // INLINE instead (the pre-P-066 accordion restored per user): click a
+  // cycle/prompt/ticket row to toggle its expanded view right below it.
+  const [expandedPrompt, setExpandedPrompt] = useState<string | null>(null);
+  const [expandedCycle, setExpandedCycle] = useState<string | null>(null);
+  const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
   // P-045: State is a FIXED section (never a tab); the tabs below it pick
   // which of the CPT lists is focused. One shared asc/desc sort toggle.
   const [activeTab, setActiveTab] = useState<'cycles' | 'prompts' | 'tickets'>('cycles');
@@ -313,26 +315,11 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
     <div ref={scrollRef} className="h-full overflow-y-auto p-6 text-sm">
       {/* ── 1. STATE (session_state blob) — FIXED, never a tab ────────── */}
       <section>
-        <button
-          type="button"
-          onClick={() =>
-            toggleDetail({
-              kind: 'state',
-              id: `state:${sessionId}`,
-              source: 'prompts',
-              title: 'Session State',
-              event: {
-                type: 'state',
-                timestamp: lastAt || new Date().toISOString(),
-                data: state,
-              },
-            })
-          }
-          className="w-full text-left rounded px-1 -mx-1 py-0.5 hover:bg-zinc-800/60 transition-colors"
-          title="Open the full session state detail"
-        >
+        {/* P-076: display-only header — the detail-panel toggle is removed
+            (no click-to-expand anywhere in this view). */}
+        <div className="w-full px-1 -mx-1 py-0.5">
           <SectionHeader icon={<Flag className="w-3.5 h-3.5" />} title="Session State" />
-        </button>
+        </div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
           <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3">
             <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">Phase</div>
@@ -460,27 +447,19 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
           <div className="space-y-2">
             {sortedCycles.map((c: any) => {
               const key = String(c.cycle_key ?? c.cycle_number);
+              const isOpen = expandedCycle === key;
               const num = Number(c.cycle_number);
               return (
                 <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
                   <button
-                    onDoubleClick={() =>
-                      toggleDetail({
-                        kind: 'cycle',
-                        id: `cycle:${sessionId}:${key}`,
-                        source: 'prompts',
-                        title: `Cycle ${Number.isNaN(num) ? key : num}`,
-                        event: {
-                          type: 'cycle',
-                          timestamp: c.started_at || c.completed_at || new Date().toISOString(),
-                          data: c,
-                        },
-                      })
-                    }
-                    title="Double-click to open the cycle detail"
+                    onClick={() => setExpandedCycle(isOpen ? null : key)}
                     className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/60 transition-colors"
                   >
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                    {isOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                    )}
                     <span className="text-xs font-bold text-blue-300 font-mono flex-shrink-0">
                       Cycle {Number.isNaN(num) ? key : num}
                     </span>
@@ -503,6 +482,31 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                       </span>
                     )}
                   </button>
+                  {isOpen && (
+                    <div className="px-4 pb-3 pt-1 border-t border-zinc-800/70 space-y-2">
+                      {c.consolidated_meaning ? (
+                        <div>
+                          <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">
+                            Consolidated meaning
+                          </div>
+                          <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
+                            {c.consolidated_meaning}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-zinc-600 italic">No consolidated meaning yet.</div>
+                      )}
+                      <div className="flex flex-wrap gap-3 text-[10px] text-zinc-500">
+                        {c.restriction_lifted_at && (
+                          <span>restriction lifted: {formatDateTime(c.restriction_lifted_at)}</span>
+                        )}
+                        {c.iterated_from && <span>iterated from: {c.iterated_from}</span>}
+                        {c.completed_at && <span>completed: {formatDateTime(c.completed_at)}</span>}
+                        {c.half_event_sent ? <span>half-event sent</span> : null}
+                        {c.check_created ? <span>check created</span> : null}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -521,7 +525,10 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
           <div className="space-y-2">
             {sortedPrompts.map((p: any, i) => {
               const key = String(p.prompt_id);
+              const isOpen = expandedPrompt === key;
               const rawText = String(p.raw_text || '');
+              // P-044: text longer than ~5 lines gets a View more toggle
+              const isLongPrompt = rawText.length > 400 || rawText.split('\n').length > 5;
               return (
                 <div
                   key={key}
@@ -530,33 +537,32 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                   className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden"
                 >
                   <button
-                    onDoubleClick={() =>
-                      toggleDetail({
-                        kind: 'prompt',
-                        id: `prompt:${sessionId}:${key}`,
-                        source: 'prompts',
-                        title: `P-${String(p.prompt_number).padStart(3, '0')}`,
-                        event: {
-                          type: 'prompt',
-                          timestamp: p.created_at || new Date().toISOString(),
-                          data: p,
-                        },
-                      })
-                    }
-                    title="Double-click to open the prompt detail"
+                    onClick={() => setExpandedPrompt(isOpen ? null : key)}
                     className="w-full flex items-start gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/60 transition-colors"
                   >
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />
+                    {isOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />
+                    )}
                     <span className="text-xs font-bold text-blue-300 font-mono flex-shrink-0">
                       P-{String(p.prompt_number).padStart(3, '0')}
                     </span>
                     <div className="flex-1 min-w-0">
-                      {/* P-066: preview only — the full raw text lives in the
-                          global detail sidebar (TimelineEventDetail prompt
-                          section renders it untrimmed). */}
-                      <div className="text-xs text-zinc-300 whitespace-pre-wrap break-words line-clamp-5">
+                      {/* P-076: clicking the row expands the FULL raw text
+                          inline (the accordion restored — no detail panel) */}
+                      <div
+                        className={`text-xs text-zinc-300 whitespace-pre-wrap break-words ${
+                          isOpen ? '' : 'line-clamp-5'
+                        }`}
+                      >
                         {rawText}
                       </div>
+                      {isLongPrompt && (
+                        <span className="inline-block mt-1 text-[10px] font-medium text-blue-400 hover:text-blue-300">
+                          {isOpen ? 'View less ↑' : 'View more ↓'}
+                        </span>
+                      )}
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                         <Badge className={badgeClass(TYPE_COLORS, String(p.type_class || '').toUpperCase())}>
                           {p.type_class || 'NOTE'}
@@ -628,21 +634,18 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                   </div>
                   {group.list.map((t: any) => {
                     const key = String(t.ticket_id);
+                    const isOpen = expandedTicket === key;
                     return (
                       <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
                   <button
-                    onClick={() =>
-                      toggleDetail({
-                        kind: 'ticket',
-                        id: `ticket:${sessionId}:${key}`,
-                        source: 'prompts',
-                        title: key,
-                        data: t,
-                      })
-                    }
+                    onClick={() => setExpandedTicket(isOpen ? null : key)}
                     className="w-full flex items-start gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/60 transition-colors"
                   >
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />
+                    {isOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="text-xs text-zinc-300 line-clamp-2">{t.description}</div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -675,6 +678,27 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                       </span>
                     )}
                   </button>
+                  {isOpen && (
+                    <div className="px-4 pb-3 pt-2 border-t border-zinc-800/70 space-y-2">
+                      <div className="text-[10px] text-zinc-500 uppercase tracking-wider">Ticket ID</div>
+                      <div className="text-xs font-mono text-zinc-400 break-all">{t.ticket_id}</div>
+                      {t.resolution ? (
+                        <div>
+                          <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">
+                            Resolution
+                          </div>
+                          <p className="text-xs text-zinc-300 leading-relaxed">{t.resolution}</p>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-zinc-600 italic">Unresolved.</div>
+                      )}
+                      <div className="flex flex-wrap gap-3 text-[10px] text-zinc-500">
+                        {t.resolved_at && <span>resolved: {formatDateTime(t.resolved_at)}</span>}
+                        {t.prompt_id && <span className="font-mono">prompt: {String(t.prompt_id).slice(0, 8)}…</span>}
+                        {t.derived_from && <span>derived from: {String(t.derived_from).slice(0, 8)}…</span>}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
