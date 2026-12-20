@@ -44,7 +44,8 @@ import type { EngineId, AutoEngineResult } from './layout/engines';
 import { usePersistedState } from '../../../hooks/usePersistedState';
 import { useNodeDetail } from '../../fullviewer/NodeDetailContext';
 // P-069: Locate target resolution — last-7-prompt window + current-location chain
-import { resolveLocateTargets, locateChipLabel } from '../utils/locateTargets';
+// P-073: frameForLocate picks the pulse (glow) as the camera target
+import { resolveLocateTargets, locateChipLabel, frameForLocate } from '../utils/locateTargets';
 // P-061: layout math + buildCheckpointBlocks extracted to layout/lensBlocks.ts
 // — this module must export ONLY the component, or Vite Fast Refresh
 // invalidates it (full reload) on every edit.
@@ -1647,13 +1648,14 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     };
   }, []);
 
-  // P-069: floating Locate — FRAMES THE LAST 7 PROMPTS (plus each one's
-  // flow-wire group: prompt → improvised → tickets → checkpoint → dev
-  // events) and PULSES ONLY the newest group as the current location. The
-  // P-053.1 full-canvas fit + blink-every-prompt made the button useless
-  // as a "you are here" affordance — now the recent tail fills the screen
-  // and exactly one chain breathes. Falls back to the old viewer/focus/
-  // latest targeting when no prompts are on canvas.
+  // P-069: floating Locate — finds the CURRENT location: the newest
+  // prompt's flow-wire chain (prompt → improvised → tickets → checkpoint
+  // → dev events) pulses as the "you are here". P-073: the CAMERA frames
+  // the PULSE (the glowing nodes zoom to fill the view) — fitting the
+  // 7-prompt context window read as "zooming out" while the glow shrank
+  // to a dot; the window remains the fallback when nothing glows. Falls
+  // back to the old viewer/focus/latest targeting when no prompts are on
+  // canvas.
   const handleLocate = useCallback(() => {
     const instance = rfInstanceRef.current;
     if (!instance) return;
@@ -1682,16 +1684,18 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     // when the d3 store hasn't initialized (nodesInitialized false / hidden
     // 0×0 canvas), which is why Locate never moved the view. Compute the
     // AABB ourselves and drive setViewport directly — it doesn't depend on
-    // fitView's internal readiness checks. P-069: the AABB is over the FIT
-    // SET (the last-7-prompt window), not the whole graph; when the resolver
-    // returned nothing (orphan mode stripped everything) fall back to every
-    // node so the button still frames something.
+    // fitView's internal readiness checks. P-073: the AABB is over the
+    // PULSE (glow-first via frameForLocate) so the camera zooms IN on the
+    // glowing chain; the 7-prompt window only frames when nothing glows,
+    // and an empty result falls back to every node so the button still
+    // moves the view.
     const box = canvasRef.current;
     if (!box) return;
     const cw = box.clientWidth;
     const ch = box.clientHeight;
     if (cw < 10 || ch < 10) return; // hidden lens — refit effect handles it
-    const fitSet = fitIds.length > 0 ? new Set(fitIds) : null;
+    const targetIds = frameForLocate(glowIds, fitIds);
+    const fitSet = targetIds.length > 0 ? new Set(targetIds) : null;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -2326,16 +2330,19 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     [openDetail],
   );
 
+  // P-073: single click = SELECT only (ring + bridge focus) — the detail
+  // sidebar opens on DOUBLE click so browsing, panning and selecting never
+  // pops the panel. Navigation intents (session/project drill) stay on the
+  // double click too, alongside the detail.
   const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
     setSelectedNode(node);
-    openNodeDetail(node);
     // T-MSW-02: clicking a project BLOCK also locks the bridge focus so that
     // project's sessions open (same behavior as clicking it in the list).
     if (node.type === 'project' && onProjectFocus) {
       const projectId = node.data?.project?.project_id || node.id.replace(/^project-/, '');
       onProjectFocus(projectId);
     }
-  }, [openNodeDetail, onProjectFocus]);
+  }, [onProjectFocus]);
 
   // ESC: first press clears selection, second closes (overlay only —
   // embedded graphs live inside host modals that own their ESC semantics).
@@ -2369,11 +2376,16 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
     if (variant === 'overlay') onClose();
   }, [variant, onClose]);
 
+  // P-073: DOUBLE click opens the detail sidebar for ANY node (the panel
+  // the user wants), then keeps the existing drill navigation (session →
+  // evolution lens, project → dashboard) — the P-066 detail survives the
+  // lens switch, so both intents land together.
   const onNodeDoubleClick = useCallback((_event: React.MouseEvent, node: Node) => {
+    openNodeDetail(node);
     if (node.data.onNavigate) {
       handleNavigateAway(node.data.onNavigate);
     }
-  }, [handleNavigateAway]);
+  }, [openNodeDetail, handleNavigateAway]);
 
   const isEmpty = initialNodes.length === 0;
   const filterKey = `${showProjects}-${showSessions}-${showDocuments}`;
@@ -2520,13 +2532,14 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({
           </div>
         )}
 
-        {/* P-069: floating Locate — BOTTOM centre; frames the LAST 7 PROMPTS
-            + their connected nodes and pulses the newest prompt's flow chain
-            (prompt → improvised → tickets → checkpoint → dev events) */}
+        {/* P-069: floating Locate — BOTTOM centre; finds the current
+            location: the newest prompt's flow chain (prompt → versions →
+            tickets → checkpoint → dev events). P-073: the camera ZOOMS TO
+            the pulsing chain (frameForLocate) instead of the wide window. */}
         <button
           onClick={handleLocate}
           className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-cyan-700/60 bg-zinc-900/95 shadow-xl font-mono text-[10px] text-cyan-300 hover:bg-zinc-800 hover:text-cyan-200 transition-colors"
-          title="Frame the last 7 prompts with everything connected to them — pulses the latest prompt's chain (prompt → versions → tickets → checkpoint → dev events)"
+          title="Zoom to the current location — the pulsing chain (latest prompt → versions → tickets → checkpoint → dev events)"
         >
           <LocateFixed className="w-3.5 h-3.5" />
           Locate

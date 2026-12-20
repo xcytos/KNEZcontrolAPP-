@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Node, Edge } from 'reactflow';
-import { resolveLocateTargets, locateChipLabel, LOCATE_PROMPT_WINDOW } from './locateTargets';
+import { resolveLocateTargets, locateChipLabel, frameForLocate, LOCATE_PROMPT_WINDOW } from './locateTargets';
 
 // ── P-069 — Locate target resolution ────────────────────────────────────────
 //
@@ -178,6 +178,26 @@ describe('resolveLocateTargets — fallbacks (no prompts on canvas)', () => {
     });
     expect(fitIds).toEqual(['session-s1']);
     expect(glowIds).toEqual(['session-s1']);
+  });
+});
+
+describe('frameForLocate — P-073 camera target (zoom to the pulse)', () => {
+  it('frames the glowing chain when one exists', () => {
+    expect(frameForLocate(['prompt-10', 'cp-10'], ['prompt-4', 'prompt-10', 'cp-10'])).toEqual([
+      'prompt-10',
+      'cp-10',
+    ]);
+  });
+
+  it('falls back to the context window when nothing glows', () => {
+    expect(frameForLocate([], ['prompt-4', 'cp-4'])).toEqual(['prompt-4', 'cp-4']);
+  });
+
+  it('copies — caller arrays are never handed out by reference', () => {
+    const glow = ['x'];
+    const out = frameForLocate(glow, []);
+    expect(out).not.toBe(glow);
+    expect(frameForLocate([], [])).toEqual([]);
   });
 });
 

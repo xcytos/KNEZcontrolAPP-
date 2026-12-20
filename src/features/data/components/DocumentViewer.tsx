@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { X, FileText, Calendar, Tag, ExternalLink, Copy, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, FileText, Calendar, Tag, ExternalLink, Copy, ChevronDown, ChevronUp, Loader } from 'lucide-react';
 import { Document } from './DocumentList';
 import { formatDateTime } from '../../../utils/datetime';
 import { colors, shadows } from '../../../design/tokens';
 import DocumentMarkdown from './DocumentMarkdown';
+import { useDocumentContent } from './useDocumentContent';
 
 interface DocumentViewerProps {
   document: Document;
@@ -26,6 +27,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   inline = false,
 }) => {
   const [showMetadata, setShowMetadata] = useState(showMetadataByDefault);
+  // P-074: list metadata never carries content — fetch the full document
+  // through the existing (previously unwired) bridge, cached per id.
+  const { content, loading, failed } = useDocumentContent(document.document_id, document.content);
 
   const getTypeColor = (type: string) => {
     const colors: Record<string, string> = {
@@ -88,8 +92,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         <div className="flex items-center gap-1 flex-shrink-0">
           <button
             onClick={() => {
-              const text = document.content || '';
-              navigator.clipboard.writeText(text);
+              navigator.clipboard.writeText(content || '');
             }}
             className="p-2 hover:bg-zinc-800 rounded-lg transition-colors"
             title="Copy full content"
@@ -252,14 +255,23 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         {/* Content — compiled markdown (DocumentMarkdown shared with DocumentViewer) */}
       <div className="flex-1 overflow-y-auto p-6">
         <div className="text-zinc-500 text-xs mb-3 uppercase tracking-wide">Content</div>
-        {document.content ? (
-          <DocumentMarkdown content={document.content} />
+        {content ? (
+          <DocumentMarkdown content={content} />
+        ) : loading ? (
+          <div className="text-zinc-500 text-sm py-8 text-center flex flex-col items-center gap-2">
+            <Loader className="w-5 h-5 animate-spin text-pink-400" />
+            <div>Loading content…</div>
+          </div>
         ) : (
           <div className="text-zinc-500 text-sm py-8 text-center">
             <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
-            <div>Content not loaded</div>
+            <div>{failed ? 'Content could not be loaded' : 'Content not loaded'}</div>
             <div className="text-xs mt-2">
-              {document.is_large ? 'Large document stored in filesystem' : 'Content may need to be fetched'}
+              {failed
+                ? 'The document store returned no content for this id.'
+                : document.is_large
+                  ? 'Large document stored in filesystem'
+                  : 'No content stored for this document'}
             </div>
           </div>
         )}

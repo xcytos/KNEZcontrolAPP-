@@ -1,9 +1,10 @@
 import { memo } from 'react';
 import { Handle, Position, NodeProps } from 'reactflow';
-import { X, FileText } from 'lucide-react';
+import { X, FileText, Loader } from 'lucide-react';
 import { Document } from '../DocumentList';
 import { formatDateTime } from '../../../../utils/datetime';
 import DocumentMarkdown from '../DocumentMarkdown';
+import { useDocumentContent } from '../useDocumentContent';
 
 export const DOCLIST_VIEWER_W = 360;
 export const DOCLIST_VIEWER_H = 420;
@@ -22,9 +23,13 @@ const getTypeColor = (type: string) => {
 
 export const DocumentViewerNode = memo(({ data }: NodeProps) => {
   const doc: Document | undefined = data.document;
+  // P-074: hooks run BEFORE the early return — the canvas viewer fetches the
+  // full content too (list metadata never carries it), same bridge + cache
+  // as the sidebar DocumentViewer.
+  const { content: fetched, loading } = useDocumentContent(doc?.document_id, doc?.content);
   if (!doc) return null;
 
-  const content = (doc.content || '').trim();
+  const content = (doc.content || fetched || '').trim();
 
   return (
     <div className="group">
@@ -83,6 +88,11 @@ export const DocumentViewerNode = memo(({ data }: NodeProps) => {
         >
           {content ? (
             <DocumentMarkdown content={content} />
+          ) : loading ? (
+            <div className="text-xs text-zinc-500 italic flex items-center gap-1.5">
+              <Loader className="w-3 h-3 animate-spin text-pink-400" />
+              Loading content…
+            </div>
           ) : (
             <div className="text-xs text-zinc-500 italic">No content stored for this document.</div>
           )}

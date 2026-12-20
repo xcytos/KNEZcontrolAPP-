@@ -456,11 +456,21 @@ export const ActiveSessionsPanel: React.FC<ActiveSessionsPanelProps> = ({
                     onClick={() => {
                       logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
                       setClickedId(sessionId);
-                      showDetail();
+                      // P-074: single click SELECTS only (ring + session
+                      // context) — the detail panel opens on DOUBLE click,
+                      // the same rule as the relationship graph (checklist B).
                       onSessionClick?.(sessionId, session.project_id);
+                    }}
+                    onDoubleClick={(e) => {
+                      // Nested action buttons (monitor toggle …) keep their
+                      // own single-click handlers — never open the panel.
+                      if ((e.target as HTMLElement).closest('button')) return;
+                      showDetail();
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
+                        // Keyboard activation opens directly (there is no
+                        // double-Enter) — full activation on one press.
                         e.preventDefault();
                         logger.info('activity_panel', 'Session clicked', { sessionId, projectId: session.project_id });
                         setClickedId(sessionId);

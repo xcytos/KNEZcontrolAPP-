@@ -464,7 +464,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
               return (
                 <div key={key} className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
                   <button
-                    onClick={() =>
+                    onDoubleClick={() =>
                       toggleDetail({
                         kind: 'cycle',
                         id: `cycle:${sessionId}:${key}`,
@@ -477,6 +477,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                         },
                       })
                     }
+                    title="Double-click to open the cycle detail"
                     className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/60 transition-colors"
                   >
                     <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
@@ -529,7 +530,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                   className="bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden"
                 >
                   <button
-                    onClick={() =>
+                    onDoubleClick={() =>
                       toggleDetail({
                         kind: 'prompt',
                         id: `prompt:${sessionId}:${key}`,
@@ -542,6 +543,7 @@ export const SessionPromptsView: React.FC<SessionPromptsViewProps> = ({ sessionI
                         },
                       })
                     }
+                    title="Double-click to open the prompt detail"
                     className="w-full flex items-start gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/60 transition-colors"
                   >
                     <ChevronRight className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0 mt-0.5" />

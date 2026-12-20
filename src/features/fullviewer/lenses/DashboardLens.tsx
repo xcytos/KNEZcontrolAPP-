@@ -93,8 +93,12 @@ export const DashboardLens: React.FC = () => {
             currentSessionId={sessionContext.sessionId}
             currentProjectId={sessionContext.projectId}
             onSessionClick={(sessionId, projectId) => {
+              // P-074: select ONLY — the old setActiveSubTab('hierarchy')
+              // jump here fired on the FIRST click of a double-click and
+              // hid this list before the second click could land, making
+              // detail-on-double-click unreachable. The hierarchy tab is
+              // one click away; selection is visible via the row ring.
               handleActivityContextChange({ sessionId, projectId });
-              setActiveSubTab('hierarchy');
             }}
           />
         </div>

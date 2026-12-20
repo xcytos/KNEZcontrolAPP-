@@ -55,11 +55,16 @@ export const ProjectDocumentsNode = memo(({ data }: NodeProps) => {
             <button
               key={doc.document_id}
               onClick={(e) => {
+                // P-073: single click on a row does NOT open the panel —
+                // it only keeps the row click from selecting the parent node.
+                e.stopPropagation();
+              }}
+              onDoubleClick={(e) => {
                 e.stopPropagation();
                 if (data.onOpenDocument) data.onOpenDocument(doc.document_id);
               }}
               className="w-full flex items-start gap-1.5 px-2 py-1 text-left hover:bg-purple-900/40 transition-colors group/row"
-              title={doc.title}
+              title={`${doc.title} — double-click to open`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-purple-400 flex-shrink-0 mt-1.5" />
               <span className="text-xs leading-5 text-zinc-100 break-words whitespace-normal flex-1">

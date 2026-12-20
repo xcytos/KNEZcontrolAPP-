@@ -34,7 +34,8 @@ const FLOW_NEXT: Record<string, ReadonlySet<string>> = {
 };
 
 export interface LocateTargets {
-  /** Node ids the viewport frames (AABB fit). */
+  /** Context window — the last-7-prompt set (framing FALLBACK when
+   *  nothing glows, e.g. everything hidden by Show toggles). */
   fitIds: string[];
   /** Node ids that pulse as the "current location" (5s breathe glow). */
   glowIds: string[];
@@ -126,6 +127,17 @@ export const resolveLocateTargets = (
   }
   return { fitIds, glowIds };
 };
+
+/**
+ * P-073: WHICH set the Locate camera frames — the PULSE first.
+ *
+ * P-069 made the viewport fit the 7-prompt context window, but on a spread
+ * graph that reads as "zooming OUT" while the glowing chain shrinks to a
+ * dot (user report). The camera now frames the pulsing nodes themselves
+ * (fit the glow), falling back to the window only when nothing glows.
+ */
+export const frameForLocate = (glowIds: readonly string[], fitIds: readonly string[]): string[] =>
+  glowIds.length > 0 ? [...glowIds] : [...fitIds];
 
 /**
  * P-070: the readable "Now:" label for the glow — turns the pulsing id set
